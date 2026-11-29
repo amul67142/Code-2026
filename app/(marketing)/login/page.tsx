@@ -14,7 +14,21 @@ export const metadata = {
   description: "Sign in to your BigLead CRM account",
 };
 
-export default function LoginPage() {
+/** Why the user landed here, when the app sent them (?reason=...). */
+const REASONS: Record<string, string> = {
+  timeout: "You were signed out after an hour without activity.",
+  signed_out: "You were signed out in another tab.",
+  session_ended:
+    "Your session ended, usually because this account signed in on another device. Sign in again to continue.",
+};
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reason?: string | string[] }>;
+}) {
+  const { reason } = await searchParams;
+  const notice = typeof reason === "string" ? REASONS[reason] : undefined;
   return (
     <div className="relative min-h-screen w-full flex items-center justify-center bg-white overflow-hidden p-4 sm:p-6">
       {/* Spectacular modern dot-grid backdrop */}
@@ -49,6 +63,12 @@ export default function LoginPage() {
               Sign in to manage lead pipelines, site visits, and workspace tasks.
             </p>
           </div>
+
+          {notice && (
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {notice}
+            </p>
+          )}
 
           <LoginForm />
 

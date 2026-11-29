@@ -12,7 +12,7 @@ import { sendLeadWhatsApp } from "@/lib/automation/lead-whatsapp";
 import { getCachedUserProfile as getUserProfile } from "@/lib/auth/cached-user";
 import { notifyLeadStageChange, notifyLeadAssigned } from "@/lib/notifications/notify";
 import { autoSendNewLead } from "@/lib/crm/outbound";
-import { NO_PROJECT, NO_STATUS } from "./lead-filters";
+import { NO_ASSIGNEE, NO_PROJECT, NO_STATUS } from "./lead-filters";
 
 // ── Get leads with optional filters ─────────────────────────────
 const LEADS_PAGE_SIZE = 100;
@@ -24,6 +24,8 @@ export interface LeadFilters {
   search?: string;
   /** A project id, or NO_PROJECT for leads without one. */
   project_id?: string;
+  /** The person holding the lead, or NO_ASSIGNEE for leads nobody holds. */
+  assigned_to?: string;
   /** The lead's latest status (highest filled slot), or NO_STATUS. */
   status?: string;
   /** Created on or after this day, YYYY-MM-DD in India time. */
@@ -100,6 +102,12 @@ function leadsQuery(
       filters.project_id === NO_PROJECT
         ? query.is("project_id", null)
         : query.eq("project_id", filters.project_id);
+  }
+  if (filters?.assigned_to) {
+    query =
+      filters.assigned_to === NO_ASSIGNEE
+        ? query.is("assigned_to_id", null)
+        : query.eq("assigned_to_id", filters.assigned_to);
   }
   if (filters?.status) {
     if (filters.status === NO_STATUS) {
@@ -208,6 +216,25 @@ export async function getAgentsForAssignment() {
     .order("name", { ascending: true });
 
   return agents || [];
+}
+
+/**
+ * Everyone who can hold leads, for the "Assigned to" filter. Wider than
+ * getAgentsForAssignment: admins and team leads often hold leads too.
+ */
+export async function getLeadOwners() {
+  const supabase = await createClient();
+  const profile = await getUserProfile();
+  if (!profile) return [];
+
+  const { data } = await supabase
+    .from("users")
+    .select("id, name")
+    .eq("company_id", profile.company_id)
+    .neq("role", "READ_ONLY")
+    .order("name", { ascending: true });
+
+  return (data || []) as { id: string; name: string | null }[];
 }
 
 // ── Create a new lead ───────────────────────────────────────────

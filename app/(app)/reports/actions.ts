@@ -171,17 +171,20 @@ export async function getTeamReport(days: number = 30): Promise<TeamReport> {
         .select("id, name, is_won, is_terminal")
         .eq("company_id", companyId)
         .then((r) => r.data || []),
-      loadAll<ReportLead>((a, b) =>
+      loadAll<ReportLead & { projects: { name: string | null } | null }>((a, b) =>
         supabase
           .from("leads")
           .select(
-            "id, name, assigned_to_id, created_at, is_qualified, stage_id, status_1, status_2, status_3, status_4, status_5, status_6"
+            "id, name, assigned_to_id, created_at, is_qualified, stage_id, source, status_1, status_2, status_3, status_4, status_5, status_6, projects(name)"
           )
           .eq("company_id", companyId)
           .is("deleted_at", null)
           .not("assigned_to_id", "is", null)
           .order("id")
-          .range(a, b)
+          .range(a, b) as unknown as PromiseLike<{
+            data: (ReportLead & { projects: { name: string | null } | null })[] | null;
+            error: unknown;
+          }>
       ),
       loadAll<ReportActivity & { leads: { name: string | null } | null }>((a, b) => {
         let q = supabase
@@ -237,7 +240,7 @@ export async function getTeamReport(days: number = 30): Promise<TeamReport> {
       now,
       users,
       stages,
-      leads,
+      leads: leads.map(({ projects, ...l }) => ({ ...l, project_name: projects?.name ?? null })),
       activities: activities.map((a) => ({ ...a, lead_name: a.leads?.name ?? null })),
       overdueTasksByUser,
       priorStatusLeads,
@@ -252,6 +255,8 @@ export async function getTeamReport(days: number = 30): Promise<TeamReport> {
         daily: { [profile.id]: report.daily[profile.id] || [] },
         statuses: { [profile.id]: report.statuses[profile.id] || [] },
         recent: { [profile.id]: report.recent[profile.id] || [] },
+        assigned: { [profile.id]: report.assigned[profile.id] || [] },
+        assignedTotal: report.assignedTotal[profile.id] ? { [profile.id]: report.assignedTotal[profile.id] } : {},
       };
     }
     return report;

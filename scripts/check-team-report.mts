@@ -82,6 +82,16 @@ check("Asha status breakdown", r.statuses.a1, [
 ]);
 check("recent actions newest first", r.recent.a1.map((x) => x.text), ["Status 2: Site Visit Scheduled", "Status 1: Contacted"]);
 
+// ── Assigned leads list ──
+check("Asha list: newest first", r.assigned.a1.map((x) => x.leadId), ["L2", "L1"]);
+const l1 = r.assigned.a1.find((x) => x.leadId === "L1")!;
+check("L1: responded in 30 min, status now Site Visit Scheduled", [l1.responseMins, l1.status, l1.stage, l1.nowWith], [30, "Site Visit Scheduled", "Site Visit Scheduled", null]);
+const l2 = r.assigned.a1.find((x) => x.leadId === "L2")!;
+check("L2: not contacted", [l2.responseMins, l2.status], [null, null]);
+check("Bilal list includes the import", r.assigned.b2.map((x) => x.leadId).sort(), ["L3", "L4"]);
+const moved = buildTeamReport({ from: null, now: new Date(at("2026-11-29", "18:00")), users, leads: [{ ...leads[1], assigned_to_id: "b2" }], stages, activities: [activities[3]], overdueTasksByUser: {} });
+check("reassigned lead shows who has it now", moved.assigned.a1[0].nowWith, "Bilal");
+
 // Before the period: not counted.
 const late = buildTeamReport({ from: "2026-11-28", now: new Date(at("2026-11-29", "18:00")), users, leads, stages, activities, overdueTasksByUser: {} });
 const A2 = late.agents.find((x) => x.id === "a1")!;

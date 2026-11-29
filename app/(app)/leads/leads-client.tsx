@@ -42,6 +42,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import Papa from "papaparse";
@@ -52,6 +53,7 @@ import { StagePicker } from "@/components/leads/stage-picker";
 import { STATUS_SLOTS, remarkKey, statusKey, type LeadStatuses } from "./status-options";
 import {
   DATE_PRESETS,
+  NO_ASSIGNEE,
   NO_PROJECT,
   NO_STATUS,
   istToday,
@@ -59,12 +61,16 @@ import {
   type DatePreset,
 } from "./lead-filters";
 import { sendLeadsToCrm } from "../settings/connections/actions";
+import { sessionEnded } from "@/lib/auth/session-ended";
 
 const SOURCES = [
   "MANUAL",
   "GOOGLE_ADS",
   "FACEBOOK_ADS",
   "WEBSITE_FORM",
+  "PORTAL_99ACRES",
+  "PORTAL_MAGICBRICKS",
+  "PORTAL_HOUSING",
   "WALK_IN",
   "REFERRAL",
   "CSV_IMPORT",
@@ -76,6 +82,9 @@ const SOURCE_COLORS: Record<string, string> = {
   GOOGLE_ADS: "bg-blue-100 text-blue-700",
   FACEBOOK_ADS: "bg-indigo-100 text-indigo-700",
   WEBSITE_FORM: "bg-green-100 text-green-700",
+  PORTAL_99ACRES: "bg-orange-100 text-orange-700",
+  PORTAL_MAGICBRICKS: "bg-red-100 text-red-700",
+  PORTAL_HOUSING: "bg-teal-100 text-teal-700",
   WALK_IN: "bg-amber-100 text-amber-700",
   REFERRAL: "bg-purple-100 text-purple-700",
   CSV_IMPORT: "bg-cyan-100 text-cyan-700",
@@ -92,6 +101,7 @@ type BulkAction = "whatsapp" | "crm" | "delete";
 /** What the filter bar shows. "all" / "any" mean no filter. */
 interface FilterState {
   project: string;
+  assignee: string;
   status: string;
   date: DatePreset;
   from: string;
@@ -102,6 +112,7 @@ interface FilterState {
 
 const NO_FILTERS: FilterState = {
   project: "all",
+  assignee: "all",
   status: "all",
   date: "any",
   from: "",
@@ -136,6 +147,8 @@ interface LeadsClientProps {
   initialLeads: Lead[];
   initialStages: Stage[];
   initialAgents: Agent[];
+  /** Everyone who can hold leads, for the "Assigned to" filter. */
+  owners?: { id: string; name: string }[];
   projects: { id: string; name: string }[];
   initialTotal: number;
   pageSize: number;
@@ -145,6 +158,7 @@ export default function LeadsClient({
   initialLeads,
   initialStages,
   initialAgents,
+  owners = [],
   projects,
   initialTotal,
   pageSize,
@@ -153,6 +167,7 @@ export default function LeadsClient({
   const isAgent = role === "AGENT";
   const isReadOnly = role === "READ_ONLY";
   const leadStatuses = useLeadStatuses();
+  const router = useRouter();
   const [leads, setLeads] = useState<Lead[]>(initialLeads);
   const [total, setTotal] = useState(initialTotal);
   const [page, setPage] = useState(1);
@@ -276,6 +291,7 @@ export default function LeadsClient({
     if (state.stage !== "all") filters.stage_id = state.stage;
     if (state.source !== "all") filters.source = state.source;
     if (state.project !== "all") filters.project_id = state.project;
+    if (state.assignee !== "all") filters.assigned_to = state.assignee;
     if (state.status !== "all") filters.status = state.status;
     const range = state.date === "custom" ? { from: state.from, to: state.to } : presetRange(state.date);
     if (range.from) filters.date_from = range.from;
@@ -315,7 +331,14 @@ export default function LeadsClient({
         setConfirming(null);
         document.querySelector("main")?.scrollTo({ top: 0 });
       } catch {
-        toast.error("Failed to load leads");
+        // A session ended elsewhere makes every request fail: say so and go
+        // to sign-in rather than leave a page that cannot load anything.
+        if (await sessionEnded()) {
+          toast.error("You were signed out. Please sign in again.");
+          router.replace("/login?reason=session_ended");
+          return;
+        }
+        toast.error("Failed to load leads. Please try again.");
       }
     });
   }
@@ -485,6 +508,27 @@ export default function LeadsClient({
             <SelectItem value={NO_PROJECT}>No project</SelectItem>
           </SelectContent>
         </Select>
+
+        {!isAgent && (
+          <Select
+            items={{ all: "Everyone", [NO_ASSIGNEE]: "Unassigned", ...Object.fromEntries(owners.map((o) => [o.id, o.name])) }}
+            value={filterState.assignee}
+            onValueChange={(v) => changeFilters({ assignee: v ?? "all" })}
+          >
+            <SelectTrigger className="w-[170px]" aria-label="Filter by assigned salesperson">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Everyone</SelectItem>
+              {owners.map((o) => (
+                <SelectItem key={o.id} value={o.id}>
+                  {o.name}
+                </SelectItem>
+              ))}
+              <SelectItem value={NO_ASSIGNEE}>Unassigned</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
 
         <Select
           items={{ all: "Any status", [NO_STATUS]: "No status yet", ...Object.fromEntries(leadStatuses.map((s) => [s.name, s.name])) }}

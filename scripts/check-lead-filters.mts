@@ -28,7 +28,7 @@ function latestStatusFilter(status: string) {
   return parts.join(",");
 }
 
-const cols = "id, status_1, status_2, status_3, status_4, status_5, status_6";
+const cols = "id, assigned_to_id, project_id, source, status_1, status_2, status_3, status_4, status_5, status_6";
 const { data: companies } = await db.from("companies").select("id, name");
 let fail = 0;
 for (const c of companies || []) {
@@ -60,6 +60,26 @@ for (const c of companies || []) {
     if (!ok) fail++;
     console.log(`${ok ? "PASS" : "FAIL"}  ${c.name}: "${status}" db=${error ? error.message : count} js=${n}`);
   }
+
+  // Assigned to + project + source together, the way the filters stack.
+  type Row = { assigned_to_id: string | null; project_id: string | null; source: string | null };
+  const combos = new Map<string, number>();
+  for (const l of all as Row[]) {
+    const k = [l.assigned_to_id ?? "none", l.project_id ?? "none", l.source ?? ""].join("|");
+    combos.set(k, (combos.get(k) || 0) + 1);
+  }
+  for (const [k, n] of combos) {
+    const [who, project, source] = k.split("|");
+    let query = db.from("leads").select("id", { count: "exact", head: true }).eq("company_id", c.id).is("deleted_at", null);
+    query = who === "none" ? query.is("assigned_to_id", null) : query.eq("assigned_to_id", who);
+    query = project === "none" ? query.is("project_id", null) : query.eq("project_id", project);
+    if (source) query = query.eq("source", source);
+    const { count, error } = await query;
+    const ok = !error && count === n;
+    if (!ok) fail++;
+    if (!ok) console.log(`FAIL  ${c.name}: assignee+project+source db=${error ? error.message : count} js=${n}`);
+  }
+  console.log(`PASS  ${c.name}: ${combos.size} assignee + project + source combinations`);
 }
 console.log(fail ? `\n${fail} FAILED` : "\nall passed");
 process.exit(fail ? 1 : 0);

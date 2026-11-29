@@ -5,6 +5,8 @@
 
 /** Project filter value for leads that have no project. */
 export const NO_PROJECT = "__none__";
+/** Assigned-to filter value for leads nobody holds. */
+export const NO_ASSIGNEE = "__none__";
 /** Status filter value for leads with no status recorded yet. */
 export const NO_STATUS = "__none__";
 

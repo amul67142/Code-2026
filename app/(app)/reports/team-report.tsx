@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Bar,
@@ -19,7 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { cn } from "@/lib/utils";
 import { useLeadStatuses } from "@/lib/user-context";
 import { statusBadgeClass } from "@/lib/leads/status-config";
-import type { AgentRow, TeamReport as TeamReportData } from "@/lib/reports/team";
+import { istDay, type AgentRow, type AssignedLead, type TeamReport as TeamReportData } from "@/lib/reports/team";
 
 type SortKey = keyof Pick<
   AgentRow,
@@ -44,8 +44,8 @@ const COLUMNS: { key: SortKey; label: string; hint: string; group: "period" | "n
   { key: "assigned", label: "Assigned", hint: "Leads given to them in the period", group: "period" },
   { key: "leadsWorked", label: "Worked", hint: "Different leads they updated, called or moved", group: "period" },
   { key: "statusUpdates", label: "Updates", hint: "Times they saved a status", group: "period" },
-  { key: "firstContacts", label: "1st contacts", hint: "Status 1 filled: the first call on a lead", group: "period" },
-  { key: "followUps", label: "Follow-ups", hint: "Status 2 to 6 filled: every call after the first", group: "period" },
+  { key: "firstContacts", label: "1st contacts", hint: "Leads they updated for the first time (no status before)", group: "period" },
+  { key: "followUps", label: "Follow-ups", hint: "Updates on leads that already had a status", group: "period" },
   { key: "calls", label: "Calls", hint: "Calls logged on the lead page", group: "period" },
   { key: "tasksDone", label: "Tasks done", hint: "Follow-up tasks they completed", group: "period" },
   { key: "medianFirstResponseMins", label: "1st response", hint: "Typical time from assignment to their first status", group: "period" },
@@ -85,6 +85,9 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
   const [sortKey, setSortKey] = useState<SortKey>("statusUpdates");
   const [sortAsc, setSortAsc] = useState(false);
   const [selected, setSelected] = useState<string | null>(data.agents[0]?.id ?? null);
+  // The assigned-leads list: one day (clicked in the day table) or every day.
+  const [assignedDay, setAssignedDay] = useState<string | null>(null);
+  const [onlyWaiting, setOnlyWaiting] = useState(false);
 
   const agents = data.agents;
   const current = agents.find((a) => a.id === selected) || agents[0] || null;
@@ -253,7 +256,11 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
         <Card>
           <CardHeader>
             <CardTitle>Who is doing the work</CardTitle>
-            <CardDescription>Leads assigned against first contacts and follow-ups, {periodLabel.toLowerCase()}.</CardDescription>
+            <CardDescription>
+              {periodLabel}. <b>Assigned</b>: new leads given to them. <b>First contacts</b>: leads they updated for
+              the first time (the lead may have been assigned earlier). <b>Follow-ups</b>: later updates on leads that
+              already had a status.
+            </CardDescription>
           </CardHeader>
           <CardContent className="h-[320px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -284,7 +291,10 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
               <select
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                 value={current.id}
-                onChange={(e) => setSelected(e.target.value)}
+                onChange={(e) => {
+                  setSelected(e.target.value);
+                  setAssignedDay(null);
+                }}
                 aria-label="Salesperson"
               >
                 {agents.map((a) => (
@@ -345,7 +355,20 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
                     return (
                       <tr key={d.day} className={cn("border-b last:border-0", idle && "text-muted-foreground")}>
                         <td className="px-2 py-1.5">{fmtDay(d.day)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.assigned}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          {d.assigned > 0 ? (
+                            <a
+                              href="#assigned-leads"
+                              onClick={() => setAssignedDay(d.day)}
+                              className="font-medium text-primary hover:underline"
+                              title="See these leads"
+                            >
+                              {d.assigned}
+                            </a>
+                          ) : (
+                            d.assigned
+                          )}
+                        </td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{d.leadsWorked}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{d.statusUpdates}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{d.firstContacts}</td>
@@ -359,6 +382,17 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
                 </tbody>
               </table>
             </div>
+
+            <AssignedLeads
+              name={current.name}
+              leads={data.assigned?.[current.id] || []}
+              total={data.assignedTotal?.[current.id]}
+              periodLabel={periodLabel}
+              day={assignedDay}
+              onClearDay={() => setAssignedDay(null)}
+              onlyWaiting={onlyWaiting}
+              onOnlyWaiting={setOnlyWaiting}
+            />
 
             <div className="grid gap-6 lg:grid-cols-2">
               <div>
@@ -412,6 +446,127 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
             </div>
           </CardContent>
         </Card>
+      )}
+    </div>
+  );
+}
+
+const sourceLabel = (s: string | null) => (s ? s.replace(/^PORTAL_/, "").replace(/_/g, " ").toLowerCase() : "");
+const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+
+/** Every lead given to one salesperson in the period, grouped by day. */
+function AssignedLeads({
+  name,
+  leads,
+  total,
+  periodLabel,
+  day,
+  onClearDay,
+  onlyWaiting,
+  onOnlyWaiting,
+}: {
+  name: string;
+  leads: AssignedLead[];
+  total?: number;
+  periodLabel: string;
+  day: string | null;
+  onClearDay: () => void;
+  onlyWaiting: boolean;
+  onOnlyWaiting: (v: boolean) => void;
+}) {
+  const statuses = useLeadStatuses();
+  const isWaiting = (l: AssignedLead) => l.responseMins == null && !l.status;
+  const shown = leads.filter((l) => (!day || istDay(l.assignedAt) === day) && (!onlyWaiting || isWaiting(l)));
+  const groups: { day: string; leads: AssignedLead[] }[] = [];
+  for (const l of shown) {
+    const d = istDay(l.assignedAt);
+    if (groups[groups.length - 1]?.day !== d) groups.push({ day: d, leads: [] });
+    groups[groups.length - 1].leads.push(l);
+  }
+  const waiting = leads.filter(isWaiting).length;
+
+  return (
+    <div id="assigned-leads" className="scroll-mt-20">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-medium">Leads assigned to {name}</h3>
+          <p className="text-xs text-muted-foreground">
+            {day ? `On ${fmtDay(day)}` : periodLabel} · {shown.length} lead{shown.length === 1 ? "" : "s"}
+            {total ? ` (latest ${leads.length} of ${total})` : ""}. Pick “All time” at the top for their full history.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {day && (
+            <button type="button" onClick={onClearDay} className="rounded-full border px-2.5 py-1 hover:bg-muted">
+              {fmtDay(day)} ✕
+            </button>
+          )}
+          <label className="flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1">
+            <input type="checkbox" checked={onlyWaiting} onChange={(e) => onOnlyWaiting(e.target.checked)} />
+            Not contacted yet ({waiting})
+          </label>
+        </div>
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No leads assigned{day ? " that day" : " in this period"}.</p>
+      ) : (
+        <div className="max-h-[480px] overflow-auto rounded-lg border">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead className="sticky top-0 bg-background">
+              <tr className="border-b text-xs text-muted-foreground">
+                <th className="px-3 py-2 text-left font-medium">Time</th>
+                <th className="px-3 py-2 text-left font-medium">Lead</th>
+                <th className="px-3 py-2 text-left font-medium">Project</th>
+                <th className="px-3 py-2 text-left font-medium">Status now</th>
+                <th className="px-3 py-2 text-left font-medium">Stage</th>
+                <th className="px-3 py-2 text-right font-medium">First response</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <Fragment key={g.day}>
+                  <tr className="border-b bg-muted/40">
+                    <td colSpan={6} className="px-3 py-1.5 text-xs font-medium">
+                      {fmtDay(g.day)} · {g.leads.length} lead{g.leads.length === 1 ? "" : "s"}
+                    </td>
+                  </tr>
+                  {g.leads.map((l) => (
+                    <tr key={`${l.leadId}-${l.assignedAt}`} className="border-b last:border-0">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground">{fmtTime(l.assignedAt)}</td>
+                      <td className="px-3 py-1.5">
+                        <Link href={`/leads/${l.leadId}`} prefetch={false} className="font-medium text-primary hover:underline">
+                          {l.leadName || "Lead"}
+                        </Link>
+                        {l.source && <span className="ml-1.5 text-[11px] capitalize text-muted-foreground">{sourceLabel(l.source)}</span>}
+                        {l.nowWith && <p className="text-[11px] text-muted-foreground">Now with {l.nowWith}</p>}
+                      </td>
+                      <td className="px-3 py-1.5 text-xs">{l.project || <span className="text-muted-foreground">—</span>}</td>
+                      <td className="px-3 py-1.5">
+                        {l.status ? (
+                          <span className={cn("rounded border px-2 py-0.5 text-xs", statusBadgeClass(statuses, l.status))}>{l.status}</span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">No status yet</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-1.5 text-xs">{l.stage || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums">
+                        {l.responseMins != null ? (
+                          formatMins(l.responseMins)
+                        ) : l.status ? (
+                          <span className="text-muted-foreground">Already contacted</span>
+                        ) : (
+                          <span className="font-medium text-amber-700">Not contacted</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

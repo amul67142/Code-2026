@@ -35,6 +35,8 @@ export interface ReportLead {
   created_at: string;
   is_qualified: boolean | null;
   stage_id: string | null;
+  source?: string | null;
+  project_name?: string | null;
   status_1?: string | null;
   status_2?: string | null;
   status_3?: string | null;
@@ -108,6 +110,25 @@ export interface RecentAction {
   text: string;
 }
 
+/** One lead given to a salesperson, and what happened to it. */
+export interface AssignedLead {
+  leadId: string;
+  leadName: string | null;
+  assignedAt: string;
+  project: string | null;
+  source: string | null;
+  /** Latest status now, or null if none yet. */
+  status: string | null;
+  stage: string | null;
+  /** Minutes from assignment to their first status update; null if none. */
+  responseMins: number | null;
+  /** Someone else holds the lead now (name), or null if it is still theirs. */
+  nowWith: string | null;
+}
+
+/** Most assigned leads listed per person, newest first. */
+export const ASSIGNED_LIST_MAX = 1000;
+
 export interface TeamReport {
   from: string | null; // first day included, or null for all time
   to: string; // today
@@ -115,6 +136,10 @@ export interface TeamReport {
   daily: Record<string, DayRow[]>;
   statuses: Record<string, StatusCount[]>;
   recent: Record<string, RecentAction[]>;
+  /** Leads assigned in the period, per person, newest first. */
+  assigned: Record<string, AssignedLead[]>;
+  /** People whose list was cut at ASSIGNED_LIST_MAX: their full count. */
+  assignedTotal: Record<string, number>;
 }
 
 const IST_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
@@ -373,6 +398,32 @@ export function buildTeamReport(input: {
   const dailyOut: Record<string, DayRow[]> = {};
   const statusesOut: Record<string, StatusCount[]> = {};
   const recentOut: Record<string, RecentAction[]> = {};
+  const assignedOut: Record<string, AssignedLead[]> = {};
+  const assignedTotal: Record<string, number> = {};
+  const userName = new Map(users.map((u) => [u.id, u.name || "Unnamed"]));
+  const byUser = new Map<string, AssignedLead[]>();
+  // A lead no longer assigned to anyone is not in `leads`; its name is still
+  // on the activity rows.
+  const nameFromActivity = new Map(activities.map((a) => [a.lead_id, a.lead_name ?? null]));
+  for (const [key, at] of assignedAt) {
+    const [leadId, userId] = key.split("|");
+    const lead = leadById.get(leadId);
+    const stage = lead?.stage_id ? stageById.get(lead.stage_id) : undefined;
+    const first = firstUpdate.get(key);
+    let list = byUser.get(userId);
+    if (!list) byUser.set(userId, (list = []));
+    list.push({
+      leadId,
+      leadName: lead?.name ?? nameFromActivity.get(leadId) ?? null,
+      assignedAt: at,
+      project: lead?.project_name ?? null,
+      source: lead?.source ?? null,
+      status: lead ? latest(lead) : null,
+      stage: stage?.name ?? null,
+      responseMins: first && first >= at ? Math.round((new Date(first).getTime() - new Date(at).getTime()) / 60000) : null,
+      nowWith: lead?.assigned_to_id && lead.assigned_to_id !== userId ? userName.get(lead.assigned_to_id) || "someone else" : null,
+    });
+  }
   for (const a of agents) {
     const m = daily.get(a.id);
     // Newest day first; the last 90 days at most so a long range stays readable.
@@ -384,7 +435,19 @@ export function buildTeamReport(input: {
       .map(([status, count]) => ({ status, count }))
       .sort((x, y) => y.count - x.count);
     recentOut[a.id] = (recent.get(a.id) || []).sort((x, y) => (x.at < y.at ? 1 : -1)).slice(0, 25);
+    const mine = (byUser.get(a.id) || []).sort((x, y) => (x.assignedAt < y.assignedAt ? 1 : -1));
+    if (mine.length > ASSIGNED_LIST_MAX) assignedTotal[a.id] = mine.length;
+    assignedOut[a.id] = mine.slice(0, ASSIGNED_LIST_MAX);
   }
 
-  return { from, to: today, agents, daily: dailyOut, statuses: statusesOut, recent: recentOut };
+  return {
+    from,
+    to: today,
+    agents,
+    daily: dailyOut,
+    statuses: statusesOut,
+    recent: recentOut,
+    assigned: assignedOut,
+    assignedTotal,
+  };
 }
