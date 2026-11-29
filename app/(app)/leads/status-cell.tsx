@@ -6,13 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { updateLeadStatus } from "./[id]/actions";
+import { useLeadStatuses } from "@/lib/user-context";
+import { statusBadgeClass } from "@/lib/leads/status-config";
 import {
-  STATUS_OPTIONS,
   allStatusesUsed,
   openStatusSlots,
   remarkKey,
   savedStatuses,
-  statusClass,
+  statusChoices,
   statusDraft,
   statusKey,
   statusSavedMessage,
@@ -161,11 +162,12 @@ function StatusLine({
   status?: string | null;
   remark?: string | null;
 }) {
+  const statuses = useLeadStatuses();
   return (
     <span className="flex min-w-0 flex-col">
       {status ? (
         <span
-          className={`inline-block w-fit max-w-full truncate rounded border px-1.5 py-0.5 text-[10px] ${statusClass(status)}`}
+          className={`inline-block w-fit max-w-full truncate rounded border px-1.5 py-0.5 text-[10px] ${statusBadgeClass(statuses, status)}`}
         >
           {slot}: {status}
         </span>
@@ -198,6 +200,7 @@ function Slot({
   onRemark: (v: string) => void;
   disabled: boolean;
 }) {
+  const statuses = useLeadStatuses();
   return (
     <div className="space-y-1.5">
       <label className="text-[11px] font-medium text-muted-foreground">{label}</label>
@@ -208,7 +211,7 @@ function Slot({
         onChange={(e) => onStatus(e.target.value)}
       >
         <option value="">— None —</option>
-        {STATUS_OPTIONS.map((s) => (
+        {statusChoices(statuses, status).map((s) => (
           <option key={s} value={s}>
             {s}
           </option>

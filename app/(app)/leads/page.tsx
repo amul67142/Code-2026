@@ -16,7 +16,7 @@ export default async function LeadsPage() {
     getLeads(),
     getStages(),
     getAgentsForAssignment(),
-    // Only the CSV import needs this, so a failure must not take the page down.
+    // For the project filter and the CSV import; a failure must not take the page down.
     getProjects().catch(() => []),
   ]);
 

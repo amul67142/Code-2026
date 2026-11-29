@@ -88,6 +88,7 @@ const navigation: NavItem[] = [
       { title: "Company", href: "/settings/company", icon: Building, minRole: "ADMIN" },
       { title: "Team", href: "/settings/team", icon: UserPlus, minRole: "ADMIN" },
       { title: "Pipeline", href: "/settings/pipeline", icon: GitBranch, minRole: "ADMIN" },
+      { title: "Lead Statuses", href: "/settings/statuses", icon: ListChecks, minRole: "ADMIN" },
       { title: "Routing", href: "/settings/routing", icon: Route, minRole: "ADMIN" },
       { title: "Integrations", href: "/settings/integrations", icon: Plug, minRole: "ADMIN" },
       { title: "Connections", href: "/settings/connections", icon: Share2, minRole: "ADMIN" },

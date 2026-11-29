@@ -44,6 +44,16 @@ check("ST: Negotiation (no such stage) from Qualified → stays", name(autoStage
 check("ST: won stage never a target", name(autoStageFor("Site Visit Done", "s5", st)), null);
 check("ST: lead won left alone", name(autoStageFor("Contacted", "s6", st)), null);
 
+// ── Company rules (Settings → Lead statuses) ──
+check("rule none: never moves", name(autoStageFor("Contacted", "s0", mvd, "none")), null);
+check("rule stage: custom status moves to the picked stage", name(autoStageFor("Call back tomorrow", "s0", mvd, "s2")), "Site Visit Scheduled");
+check("rule stage: forward only", name(autoStageFor("Call back tomorrow", "s4", mvd, "s2")), null);
+check("rule stage: a closing stage is never a target", name(autoStageFor("Paid token", "s0", mvd, "s6")), null);
+check("rule stage: a deleted stage moves nothing", name(autoStageFor("Paid token", "s0", mvd, "gone")), null);
+check("rule auto: a custom name with no built-in match moves nothing", name(autoStageFor("Call back tomorrow", "s0", mvd, "auto")), null);
+check("rule auto: same as no rule", name(autoStageFor("Follow Up", "s0", mvd, "auto")), "Contacted");
+check("rule stage: closed lead still left alone", name(autoStageFor("Paid token", "s7", mvd, "s2")), null);
+
 // ── Latest status ──
 check("latest = highest filled slot", latestStatus({ status_1: "Contacted", status_2: "Follow Up", status_3: "" }), "Follow Up");
 check("latest skips blanks", latestStatus({ status_1: "Interested", status_2: null, status_3: "  " }), "Interested");

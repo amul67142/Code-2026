@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import { DEFAULT_LEAD_STATUSES, type LeadStatusConfig } from "@/lib/leads/status-config";
 
 export interface UserProfile {
   id: string;
@@ -10,6 +11,8 @@ export interface UserProfile {
   companyId: string;
   companyName: string;
   companyLogo: string | null;
+  /** The company's lead statuses (Settings → Lead statuses). */
+  leadStatuses: LeadStatusConfig[];
 }
 
 const UserContext = createContext<UserProfile | null>(null);
@@ -28,6 +31,11 @@ export function useUser() {
   const ctx = useContext(UserContext);
   if (!ctx) throw new Error("useUser must be used within <UserProvider>");
   return ctx;
+}
+
+/** The company's lead statuses, in the order the admin set. */
+export function useLeadStatuses(): LeadStatusConfig[] {
+  return useContext(UserContext)?.leadStatuses ?? DEFAULT_LEAD_STATUSES;
 }
 
 /**

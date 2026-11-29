@@ -4,6 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { getMyProfile } from "@/app/(app)/settings/profile/actions";
 import { format, subDays, isAfter } from "date-fns";
+import {
+  buildTeamReport,
+  istDay,
+  type ReportActivity,
+  type ReportLead,
+  type TeamReport,
+} from "@/lib/reports/team";
 
 export async function getDashboardMetrics(days: number = 30) {
   const supabase = await createClient();
@@ -12,7 +19,7 @@ export async function getDashboardMetrics(days: number = 30) {
   const profile = profileRes.profile;
 
   // Calculate the cutoff date
-  const cutoffDate = subDays(new Date(), days);
+  const cutoffDate = periodStart(days);
 
   // Fetch leads
   // Since we might have more than 1000 leads, we should technically paginate,
@@ -113,6 +120,147 @@ export async function getDashboardMetrics(days: number = 30) {
   };
 }
 
+/** Start of the period: "Today" (1) starts at midnight India time. */
+function periodStart(days: number): Date {
+  if (days === 1) return new Date(`${istDay(new Date())}T00:00:00+05:30`);
+  return subDays(new Date(), days);
+}
+
+// ── Team report: per salesperson (lib/reports/team.ts) ─────────
+const PAGE = 1000; // the most PostgREST returns in one request
+const SEES_TEAM = new Set(["SUPER_ADMIN", "ADMIN", "TEAM_LEAD"]);
+
+/** Load every row of a query, a page at a time. */
+async function loadAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  const all: T[] = [];
+  for (;;) {
+    const { data, error } = await page(all.length, all.length + PAGE - 1);
+    if (error) throw error;
+    all.push(...(data || []));
+    if (!data || data.length < PAGE) return all;
+  }
+}
+
+/**
+ * What each salesperson did in the period and where their leads stand now.
+ * `days`: 1 is today, 7 the last 7 days including today, 0 all time.
+ * Admins and team leads see everyone; an agent sees only themselves.
+ */
+export async function getTeamReport(days: number = 30): Promise<TeamReport> {
+  const supabase = await createClient();
+  const profileRes = await getMyProfile();
+  if (!profileRes || !profileRes.profile) return redirect("/login");
+  const profile = profileRes.profile;
+  const companyId = profile.company_id;
+
+  const now = new Date();
+  const today = istDay(now);
+  let from: string | null = null;
+  if (days > 0) {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - (Math.floor(days) - 1));
+    from = d.toISOString().slice(0, 10);
+  }
+  const fromIso = from ? new Date(`${from}T00:00:00+05:30`).toISOString() : null;
+
+  try {
+    const [users, stages, leads, activities, overdue] = await Promise.all([
+      supabase.from("users").select("id, name, role").eq("company_id", companyId).then((r) => r.data || []),
+      supabase
+        .from("pipeline_stages")
+        .select("id, name, is_won, is_terminal")
+        .eq("company_id", companyId)
+        .then((r) => r.data || []),
+      loadAll<ReportLead>((a, b) =>
+        supabase
+          .from("leads")
+          .select(
+            "id, name, assigned_to_id, created_at, is_qualified, stage_id, status_1, status_2, status_3, status_4, status_5, status_6"
+          )
+          .eq("company_id", companyId)
+          .is("deleted_at", null)
+          .not("assigned_to_id", "is", null)
+          .order("id")
+          .range(a, b)
+      ),
+      loadAll<ReportActivity & { leads: { name: string | null } | null }>((a, b) => {
+        let q = supabase
+          .from("activities")
+          .select("lead_id, user_id, type, description, metadata, created_at, leads!inner(company_id, name)")
+          .eq("leads.company_id", companyId)
+          .in("type", ["ASSIGNMENT", "NOTE", "CALL", "TASK_COMPLETED", "STAGE_CHANGE"])
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true });
+        if (fromIso) q = q.gte("created_at", fromIso);
+        return q.range(a, b) as unknown as PromiseLike<{
+          data: (ReportActivity & { leads: { name: string | null } | null })[] | null;
+          error: unknown;
+        }>;
+      }),
+      supabase
+        .from("tasks")
+        .select("assigned_to_id")
+        .eq("company_id", companyId)
+        .eq("status", "PENDING")
+        .lt("due_at", now.toISOString())
+        .limit(5000)
+        .then((r) => r.data || []),
+    ]);
+
+    const overdueTasksByUser: Record<string, number> = {};
+    for (const t of overdue) overdueTasksByUser[t.assigned_to_id] = (overdueTasksByUser[t.assigned_to_id] || 0) + 1;
+
+    // Leads updated in the period that already had a status before it: their
+    // updates are follow-ups, not first contacts.
+    const priorStatusLeads = new Set<string>();
+    if (fromIso) {
+      const touched = [
+        ...new Set(
+          activities.filter((a) => a.type === "NOTE" && a.description?.startsWith("Updated status")).map((a) => a.lead_id)
+        ),
+      ];
+      for (let i = 0; i < touched.length; i += 200) {
+        const { data } = await supabase
+          .from("activities")
+          .select("lead_id")
+          .eq("type", "NOTE")
+          .like("description", "Updated status%")
+          .lt("created_at", fromIso)
+          .in("lead_id", touched.slice(i, i + 200))
+          .limit(5000);
+        for (const row of data || []) priorStatusLeads.add(row.lead_id);
+      }
+    }
+
+    const report = buildTeamReport({
+      from,
+      now,
+      users,
+      stages,
+      leads,
+      activities: activities.map((a) => ({ ...a, lead_name: a.leads?.name ?? null })),
+      overdueTasksByUser,
+      priorStatusLeads,
+    });
+
+    // An agent sees their own numbers, not the team's.
+    if (!SEES_TEAM.has(profile.role)) {
+      const mine = report.agents.filter((a) => a.id === profile.id);
+      return {
+        ...report,
+        agents: mine,
+        daily: { [profile.id]: report.daily[profile.id] || [] },
+        statuses: { [profile.id]: report.statuses[profile.id] || [] },
+        recent: { [profile.id]: report.recent[profile.id] || [] },
+      };
+    }
+    return report;
+  } catch (err) {
+    console.error("getTeamReport error:", err);
+    throw new Error("Failed to load the team report");
+  }
+}
+
 // ── Email Analytics (message_log, channel = EMAIL) ──────────────
 export async function getEmailAnalytics(days: number = 30) {
   const supabase = await createClient();
@@ -120,7 +268,7 @@ export async function getEmailAnalytics(days: number = 30) {
   if (!profileRes || !profileRes.profile) return redirect("/login");
   const profile = profileRes.profile;
 
-  const cutoffDate = subDays(new Date(), days);
+  const cutoffDate = periodStart(days);
 
   const { data: messages, error } = await supabase
     .from("message_log")

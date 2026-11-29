@@ -57,6 +57,18 @@ export function statusDraft(lead: Partial<LeadStatuses>): StatusDraft {
   return Object.fromEntries(STATUS_FIELDS.map((f) => [f, lead[f] || ""])) as StatusDraft;
 }
 
+/**
+ * The options a status dropdown offers: the company's statuses, plus the
+ * lead's current value when it is no longer in the list (renamed or removed
+ * in settings), so opening the editor never silently changes it.
+ */
+export function statusChoices(list: { name: string }[], current?: string | null): string[] {
+  const names = list.map((s) => s.name);
+  const cur = (current || "").trim();
+  if (cur && !names.some((n) => n.toLowerCase() === cur.toLowerCase())) names.push(cur);
+  return names;
+}
+
 /** The form's values as they will be stored. */
 export function savedStatuses(draft: StatusDraft): LeadStatuses {
   return Object.fromEntries(STATUS_FIELDS.map((f) => [f, draft[f].trim() || null])) as LeadStatuses;

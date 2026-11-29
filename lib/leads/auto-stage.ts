@@ -16,7 +16,13 @@
  *   - A lead already in a won or terminal stage is left alone.
  *   - Stages are matched by name per company; when a company has no stage of
  *     that name, the lead goes to the first working stage after the start.
+ *   - A company can override this per status in Settings → Lead statuses:
+ *     move to a chosen stage, or never move (lib/leads/status-config.ts).
  */
+export function isClosingStage(s: StageRow): boolean {
+  return isClosing(s);
+}
+
 
 export interface StageRow {
   id: string;
@@ -71,20 +77,34 @@ export function latestStatus(statuses: Record<string, string | null | undefined>
 export function autoStageFor(
   status: string | null | undefined,
   currentStageId: string | null | undefined,
-  stages: StageRow[]
+  stages: StageRow[],
+  /**
+   * The company's rule for this status (Settings → Lead statuses): "auto" or
+   * undefined matches by name as below, "none" never moves, anything else is
+   * the id of the stage to move to.
+   */
+  rule?: string
 ): StageRow | null {
-  const target = STATUS_TARGET[(status || "").trim().toLowerCase()];
-  if (!target || stages.length === 0) return null;
+  if (rule === "none" || !(status || "").trim() || stages.length === 0) return null;
 
   const ordered = [...stages].sort((a, b) => a.stage_order - b.stage_order);
   const current = ordered.find((s) => s.id === currentStageId) || null;
   if (current && isClosing(current)) return null;
 
   const working = ordered.filter((s) => !isClosing(s));
-  const named = working.find((s) => STAGE_MATCH[target].test(s.name));
-  // No stage of that name: the first working stage after the starting one.
-  const fallback = working.find((s) => s.stage_order > ordered[0].stage_order) || null;
-  const dest = named || fallback;
+  let dest: StageRow | null;
+  if (rule && rule !== "auto") {
+    // A stage the admin picked. A closing stage is never a target, whatever
+    // the setting says, and a deleted stage moves nothing.
+    dest = working.find((s) => s.id === rule) || null;
+  } else {
+    const target = STATUS_TARGET[(status || "").trim().toLowerCase()];
+    if (!target) return null;
+    const named = working.find((s) => STAGE_MATCH[target].test(s.name));
+    // No stage of that name: the first working stage after the starting one.
+    const fallback = working.find((s) => s.stage_order > ordered[0].stage_order) || null;
+    dest = named || fallback;
+  }
   if (!dest) return null;
 
   // Forward only. A lead with no stage counts as being at the start.

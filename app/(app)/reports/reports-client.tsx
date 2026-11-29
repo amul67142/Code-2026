@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { getDashboardMetrics, getEmailAnalytics } from "./actions";
+import { getDashboardMetrics, getEmailAnalytics, getTeamReport } from "./actions";
+import { TeamReport } from "./team-report";
+import type { TeamReport as TeamReportData } from "@/lib/reports/team";
 import {
   BarChart,
   Bar,
@@ -30,13 +32,24 @@ type EmailData = any;
 interface ReportsClientProps {
   initialData: MetricsData;
   initialEmail: EmailData;
+  initialTeam: TeamReportData;
 }
+
+const PERIODS: Record<string, string> = {
+  "1": "Today",
+  "7": "Last 7 days",
+  "30": "Last 30 days",
+  "90": "Last 90 days",
+  "365": "Last 1 year",
+  "0": "All time",
+};
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8b5cf6', '#ec4899', '#14b8a6', '#f43f5e'];
 
-export default function ReportsClient({ initialData, initialEmail }: ReportsClientProps) {
+export default function ReportsClient({ initialData, initialEmail, initialTeam }: ReportsClientProps) {
   const [data, setData] = useState<MetricsData>(initialData);
   const [emailData, setEmailData] = useState<EmailData>(initialEmail);
+  const [teamData, setTeamData] = useState<TeamReportData>(initialTeam);
   const [daysFilter, setDaysFilter] = useState("30");
   const [isPending, startTransition] = useTransition();
 
@@ -46,12 +59,14 @@ export default function ReportsClient({ initialData, initialEmail }: ReportsClie
     startTransition(async () => {
       try {
         const n = parseInt(val, 10);
-        const [newData, newEmail] = await Promise.all([
+        const [newData, newEmail, newTeam] = await Promise.all([
           getDashboardMetrics(n),
           getEmailAnalytics(n),
+          getTeamReport(n),
         ]);
         setData(newData);
         setEmailData(newEmail);
+        setTeamData(newTeam);
       } catch (err) {
         console.error(err);
       }
@@ -70,11 +85,12 @@ export default function ReportsClient({ initialData, initialEmail }: ReportsClie
         </div>
         <div className="flex items-center gap-2">
           {isPending && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-          <Select value={daysFilter} onValueChange={handleFilterChange} disabled={isPending}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Select timeframe" />
+          <Select items={PERIODS} value={daysFilter} onValueChange={handleFilterChange} disabled={isPending}>
+            <SelectTrigger className="w-[180px]" aria-label="Report period">
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="1">Today</SelectItem>
               <SelectItem value="7">Last 7 Days</SelectItem>
               <SelectItem value="30">Last 30 Days</SelectItem>
               <SelectItem value="90">Last 90 Days</SelectItem>
@@ -93,18 +109,18 @@ export default function ReportsClient({ initialData, initialEmail }: ReportsClie
           <CardContent>
             <div className="text-2xl font-bold">{data.totalLeads}</div>
             <p className="text-xs text-muted-foreground">
-              {daysFilter === "0" ? "All time" : `In the last ${daysFilter} days`}
+              {PERIODS[daysFilter] || "All time"}
             </p>
           </CardContent>
         </Card>
       </div>
 
       <Tabs defaultValue="overview" className="space-y-4">
-        <TabsList>
+        <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="pipeline">Pipeline</TabsTrigger>
           <TabsTrigger value="sources">Sources</TabsTrigger>
-          <TabsTrigger value="agents">Agents</TabsTrigger>
+          <TabsTrigger value="team">Team</TabsTrigger>
           <TabsTrigger value="email">Email</TabsTrigger>
         </TabsList>
 
@@ -195,28 +211,8 @@ export default function ReportsClient({ initialData, initialEmail }: ReportsClie
           </Card>
         </TabsContent>
 
-        <TabsContent value="agents" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Agent Workload</CardTitle>
-              <CardDescription>Number of leads assigned to each agent.</CardDescription>
-            </CardHeader>
-            <CardContent className="h-[400px]">
-              {data.agentMetrics.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-muted-foreground">No data available</div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.agentMetrics}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="name" />
-                    <YAxis allowDecimals={false} />
-                    <Tooltip />
-                    <Bar dataKey="count" name="Assigned Leads" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
+        <TabsContent value="team" className="space-y-4">
+          <TeamReport data={teamData} periodLabel={PERIODS[daysFilter] || "All time"} />
         </TabsContent>
 
         <TabsContent value="email" className="space-y-4">

@@ -12,6 +12,7 @@ import { sendLeadWhatsApp } from "@/lib/automation/lead-whatsapp";
 import { getCachedUserProfile as getUserProfile } from "@/lib/auth/cached-user";
 import { notifyLeadStageChange, notifyLeadAssigned } from "@/lib/notifications/notify";
 import { autoSendNewLead } from "@/lib/crm/outbound";
+import { NO_PROJECT, NO_STATUS } from "./lead-filters";
 
 // ── Get leads with optional filters ─────────────────────────────
 const LEADS_PAGE_SIZE = 100;
@@ -21,7 +22,47 @@ export interface LeadFilters {
   stage_id?: string;
   source?: string;
   search?: string;
+  /** A project id, or NO_PROJECT for leads without one. */
+  project_id?: string;
+  /** The lead's latest status (highest filled slot), or NO_STATUS. */
   status?: string;
+  /** Created on or after this day, YYYY-MM-DD in India time. */
+  date_from?: string;
+  /** Created on or before this day, YYYY-MM-DD in India time. */
+  date_to?: string;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const IST = "+05:30";
+
+/** Start of a calendar day in India time, as an ISO timestamp. */
+function istDayStart(day: string, addDays = 0): string {
+  const d = new Date(`${day}T00:00:00${IST}`);
+  d.setUTCDate(d.getUTCDate() + addDays);
+  return d.toISOString();
+}
+
+/** PostgREST quoting for a value inside an or() filter. */
+function q(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** A status slot with nothing in it (null or blank). */
+const empty = (slot: number) => `or(status_${slot}.is.null,status_${slot}.eq."")`;
+
+/**
+ * Leads whose latest status is `status`: the highest numbered slot that has a
+ * value. Same rule as the table, the lead page and the pipeline auto-move.
+ */
+function latestStatusFilter(status: string): string {
+  const parts: string[] = [];
+  for (let slot = 6; slot >= 1; slot--) {
+    const laterEmpty = [];
+    for (let later = 6; later > slot; later--) laterEmpty.push(empty(later));
+    const match = `status_${slot}.eq.${q(status)}`;
+    parts.push(laterEmpty.length ? `and(${[...laterEmpty, match].join(",")})` : match);
+  }
+  return parts.join(",");
 }
 
 function leadsQuery(
@@ -54,8 +95,25 @@ function leadsQuery(
   if (filters?.source) {
     query = query.eq("source", filters.source);
   }
+  if (filters?.project_id) {
+    query =
+      filters.project_id === NO_PROJECT
+        ? query.is("project_id", null)
+        : query.eq("project_id", filters.project_id);
+  }
   if (filters?.status) {
-    query = query.eq("status", filters.status);
+    if (filters.status === NO_STATUS) {
+      for (let slot = 1; slot <= 6; slot++) query = query.or(empty(slot).slice(3, -1));
+    } else {
+      query = query.or(latestStatusFilter(filters.status));
+    }
+  }
+  if (filters?.date_from && DAY.test(filters.date_from)) {
+    query = query.gte("created_at", istDayStart(filters.date_from));
+  }
+  if (filters?.date_to && DAY.test(filters.date_to)) {
+    // Up to the end of that day: before the start of the next one.
+    query = query.lt("created_at", istDayStart(filters.date_to, 1));
   }
   if (filters?.search) {
     query = query.or(
@@ -283,6 +341,25 @@ export async function updateLeadStage(leadId: string, stageId: string) {
   const supabase = await createClient();
   const profile = await getUserProfile();
   if (!profile) return { error: "Unauthorized" };
+  if (profile.role === "READ_ONLY") return { error: "Your role can view leads but not move them" };
+
+  const [{ data: before }, { data: dest }] = await Promise.all([
+    supabase
+      .from("leads")
+      .select("stage_id, pipeline_stages ( name )")
+      .eq("id", leadId)
+      .eq("company_id", profile.company_id)
+      .maybeSingle(),
+    supabase
+      .from("pipeline_stages")
+      .select("id, name")
+      .eq("id", stageId)
+      .eq("company_id", profile.company_id)
+      .maybeSingle(),
+  ]);
+  if (!before) return { error: "Lead not found" };
+  if (!dest) return { error: "That stage no longer exists. Refresh the page." };
+  if (before.stage_id === stageId) return { success: true };
 
   const { error } = await supabase
     .from("leads")
@@ -294,6 +371,16 @@ export async function updateLeadStage(leadId: string, stageId: string) {
     console.error("updateLeadStage error:", error);
     return { error: "Failed to update stage" };
   }
+
+  // History, the same line the status auto-move writes.
+  const fromName = (before.pipeline_stages as { name?: string } | null)?.name;
+  await supabase.from("activities").insert({
+    lead_id: leadId,
+    user_id: profile.id,
+    type: "STAGE_CHANGE",
+    description: `Stage moved to ${dest.name}${fromName ? ` from ${fromName}` : ""}`,
+    metadata: { from_stage_id: before.stage_id, to_stage_id: stageId, reason: "manual" },
+  });
 
   // Real-time notify the assigned agent about the pipeline move.
   await notifyLeadStageChange({

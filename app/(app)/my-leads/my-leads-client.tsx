@@ -26,13 +26,15 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { updateLeadStatus } from "../leads/[id]/actions";
+import { useLeadStatuses } from "@/lib/user-context";
+import { StagePicker, type PickerStage } from "@/components/leads/stage-picker";
+import { statusBadgeClass } from "@/lib/leads/status-config";
 import {
-  STATUS_OPTIONS,
   allStatusesUsed,
   openStatusSlots,
   remarkKey,
   savedStatuses,
-  statusClass,
+  statusChoices,
   statusDraft,
   statusKey,
   statusSavedMessage,
@@ -40,7 +42,15 @@ import {
 } from "../leads/status-options";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function MyLeadsClient({ initialLeads = [] }: { initialLeads?: any[] }) {
+export function MyLeadsClient({
+  initialLeads = [],
+  stages = [],
+}: {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  initialLeads?: any[];
+  stages?: PickerStage[];
+}) {
+  const leadStatuses = useLeadStatuses();
   const [leads, setLeads] = useState(initialLeads);
   const [search, setSearch] = useState("");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -152,17 +162,38 @@ export function MyLeadsClient({ initialLeads = [] }: { initialLeads?: any[] }) {
                         {lead.name}
                       </Link>
                     </CardTitle>
-                    {lead.pipeline_stages && (
-                      <Badge
-                        variant="outline"
-                        className="mt-1 text-[10px]"
-                        style={{
-                          borderColor: lead.pipeline_stages.color,
-                          color: lead.pipeline_stages.color,
-                        }}
-                      >
-                        {lead.pipeline_stages.name}
-                      </Badge>
+                    {stages.length > 0 ? (
+                      <div className="mt-1.5">
+                        <StagePicker
+                          leadId={lead.id}
+                          leadName={lead.name}
+                          stageId={lead.stage_id}
+                          stages={stages}
+                          size="md"
+                          onChanged={(s) =>
+                            setLeads((prev) =>
+                              prev.map((l) =>
+                                l.id === lead.id
+                                  ? { ...l, stage_id: s.id, pipeline_stages: { ...(l.pipeline_stages || {}), ...s } }
+                                  : l
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                    ) : (
+                      lead.pipeline_stages && (
+                        <Badge
+                          variant="outline"
+                          className="mt-1 text-[10px]"
+                          style={{
+                            borderColor: lead.pipeline_stages.color,
+                            color: lead.pipeline_stages.color,
+                          }}
+                        >
+                          {lead.pipeline_stages.name}
+                        </Badge>
+                      )
                     )}
                   </div>
                   <Link
@@ -200,7 +231,7 @@ export function MyLeadsClient({ initialLeads = [] }: { initialLeads?: any[] }) {
                       </p>
                       {lead[statusKey(n)] ? (
                         <span
-                          className={`inline-block text-xs px-2 py-0.5 rounded-full border ${statusClass(lead[statusKey(n)])}`}
+                          className={`inline-block text-xs px-2 py-0.5 rounded-full border ${statusBadgeClass(leadStatuses, lead[statusKey(n)])}`}
                         >
                           {lead[statusKey(n)]}
                         </span>
@@ -264,7 +295,7 @@ export function MyLeadsClient({ initialLeads = [] }: { initialLeads?: any[] }) {
                     onChange={(e) => setStatuses((d) => ({ ...d, [statusKey(n)]: e.target.value }))}
                   >
                     <option value="">Select status...</option>
-                    {STATUS_OPTIONS.map((s) => (
+                    {statusChoices(leadStatuses, statuses[statusKey(n)]).map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>

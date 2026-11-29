@@ -40,12 +40,14 @@ import {
 import Link from "next/link";
 import { toast } from "sonner";
 import { format, formatDistanceToNow, isPast } from "date-fns";
+import { useLeadStatuses } from "@/lib/user-context";
+import { StagePicker, type PickerStage } from "@/components/leads/stage-picker";
 import {
-  STATUS_OPTIONS,
   allStatusesUsed,
   openStatusSlots,
   remarkKey,
   savedStatuses,
+  statusChoices,
   statusDraft,
   statusKey,
   statusSavedMessage,
@@ -96,6 +98,7 @@ interface LeadDetailClientProps {
   tasks: any[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   emailStatus?: any;
+  stages?: PickerStage[];
 }
 
 export function LeadDetailClient({
@@ -105,8 +108,10 @@ export function LeadDetailClient({
   agents,
   tasks: initialTasks,
   emailStatus,
+  stages = [],
 }: LeadDetailClientProps) {
   const router = useRouter();
+  const leadStatuses = useLeadStatuses();
 
   // Permission checks
   const isAssigned = lead.assigned_to_id === currentUser.id;
@@ -274,17 +279,29 @@ export function LeadDetailClient({
           />
         </div>
 
-        {/* Stage badge */}
-        {lead.pipeline_stages && (
-          <Badge
-            variant="outline"
-            style={{
-              borderColor: lead.pipeline_stages.color,
-              color: lead.pipeline_stages.color,
-            }}
-          >
-            {lead.pipeline_stages.name}
-          </Badge>
+        {/* Stage: change it here instead of on the pipeline board */}
+        {stages.length > 0 ? (
+          <StagePicker
+            leadId={lead.id}
+            leadName={lead.name}
+            stageId={lead.stage_id}
+            stages={stages}
+            size="md"
+            disabled={currentUser.role === "READ_ONLY"}
+            onChanged={() => router.refresh()}
+          />
+        ) : (
+          lead.pipeline_stages && (
+            <Badge
+              variant="outline"
+              style={{
+                borderColor: lead.pipeline_stages.color,
+                color: lead.pipeline_stages.color,
+              }}
+            >
+              {lead.pipeline_stages.name}
+            </Badge>
+          )
         )}
       </div>
 
@@ -439,7 +456,7 @@ export function LeadDetailClient({
                       disabled={!canEdit}
                     >
                       <option value="">Select status...</option>
-                      {STATUS_OPTIONS.map((s) => (
+                      {statusChoices(leadStatuses, statuses[statusKey(n)]).map((s) => (
                         <option key={s} value={s}>
                           {s}
                         </option>

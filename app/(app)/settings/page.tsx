@@ -11,6 +11,7 @@ import {
   Mail,
   MessageSquare,
   Share2,
+  ListChecks,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
@@ -61,6 +62,14 @@ const settingsItems = [
     description: "Configure sales pipeline stages and flow.",
     icon: GitBranch,
     href: "/settings/pipeline",
+    ready: true,
+    minRole: "ADMIN",
+  },
+  {
+    title: "Lead Statuses",
+    description: "Your own call statuses, and the stage each one moves a lead to.",
+    icon: ListChecks,
+    href: "/settings/statuses",
     ready: true,
     minRole: "ADMIN",
   },

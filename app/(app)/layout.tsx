@@ -6,6 +6,7 @@ import { UserProvider, type UserProfile } from "@/lib/user-context";
 import { getAccessFlags, type AccessFlags } from "@/lib/billing/state";
 import { BillingNotice } from "@/components/app-shell/billing-notice";
 import { AutoLogout } from "@/components/auto-logout";
+import { readLeadStatuses } from "@/lib/leads/status-config";
 
 export const metadata = {
   robots: {
@@ -62,7 +63,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Fetch company info for the context
   const { data: company } = await adminClient
     .from("companies")
-    .select("name, logo_url")
+    .select("name, logo_url, settings")
     .eq("id", userProfile.company_id)
     .single();
 
@@ -74,6 +75,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     companyId: userProfile.company_id,
     companyName: company?.name || "My Company",
     companyLogo: company?.logo_url || null,
+    leadStatuses: readLeadStatuses(company?.settings),
   };
 
   // Render full app shell for onboarded users

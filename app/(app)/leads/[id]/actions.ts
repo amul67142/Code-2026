@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { notifyLeadQualification, notifyLeadStageChange } from "@/lib/notifications/notify";
 import { autoStageFor, latestStatus, type StageRow } from "@/lib/leads/auto-stage";
+import { findStatus, readLeadStatuses } from "@/lib/leads/status-config";
 import { STATUS_FIELDS, STATUS_SLOTS, remarkKey, statusKey, type StatusField } from "../status-options";
 
 // ── Helper: get current user's profile ──────────────────────────
@@ -163,11 +164,16 @@ async function moveStageForStatus(
   p: { leadId: string; companyId: string; actorId: string; currentStageId: string | null; status: string | null }
 ): Promise<{ id: string; name: string; color: string | null } | null> {
   try {
-    const { data: stages } = await supabase
-      .from("pipeline_stages")
-      .select("id, name, stage_order, is_won, is_terminal, color")
-      .eq("company_id", p.companyId);
-    const dest = autoStageFor(p.status, p.currentStageId, (stages || []) as StageRow[]);
+    const [{ data: stages }, { data: company }] = await Promise.all([
+      supabase
+        .from("pipeline_stages")
+        .select("id, name, stage_order, is_won, is_terminal, color")
+        .eq("company_id", p.companyId),
+      supabase.from("companies").select("settings").eq("id", p.companyId).single(),
+    ]);
+    // The company's own rule for this status, if it has one.
+    const rule = findStatus(readLeadStatuses(company?.settings), p.status)?.stage;
+    const dest = autoStageFor(p.status, p.currentStageId, (stages || []) as StageRow[], rule);
     if (!dest) return null;
 
     const { error } = await supabase

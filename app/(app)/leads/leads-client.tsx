@@ -46,9 +46,18 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import Papa from "papaparse";
 import { ImportLeadsDialog } from "./import-leads-dialog";
-import { useUser } from "@/lib/user-context";
+import { useLeadStatuses, useUser } from "@/lib/user-context";
 import { StatusCell } from "./status-cell";
+import { StagePicker } from "@/components/leads/stage-picker";
 import { STATUS_SLOTS, remarkKey, statusKey, type LeadStatuses } from "./status-options";
+import {
+  DATE_PRESETS,
+  NO_PROJECT,
+  NO_STATUS,
+  istToday,
+  presetRange,
+  type DatePreset,
+} from "./lead-filters";
 import { sendLeadsToCrm } from "../settings/connections/actions";
 
 const SOURCES = [
@@ -79,6 +88,27 @@ const SOURCE_COLORS: Record<string, string> = {
  * silently turns every one of these buttons into a no-op.
  */
 type BulkAction = "whatsapp" | "crm" | "delete";
+
+/** What the filter bar shows. "all" / "any" mean no filter. */
+interface FilterState {
+  project: string;
+  status: string;
+  date: DatePreset;
+  from: string;
+  to: string;
+  stage: string;
+  source: string;
+}
+
+const NO_FILTERS: FilterState = {
+  project: "all",
+  status: "all",
+  date: "any",
+  from: "",
+  to: "",
+  stage: "all",
+  source: "all",
+};
 
 const plural = (n: number) => `${n} lead${n > 1 ? "s" : ""}`;
 
@@ -119,7 +149,10 @@ export default function LeadsClient({
   initialTotal,
   pageSize,
 }: LeadsClientProps) {
-  const isAgent = useUser().role === "AGENT";
+  const { role } = useUser();
+  const isAgent = role === "AGENT";
+  const isReadOnly = role === "READ_ONLY";
+  const leadStatuses = useLeadStatuses();
   const [leads, setLeads] = useState<Lead[]>(initialLeads);
   const [total, setTotal] = useState(initialTotal);
   const [page, setPage] = useState(1);
@@ -129,8 +162,7 @@ export default function LeadsClient({
   const [exporting, setExporting] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
-  const [stageFilter, setStageFilter] = useState("all");
-  const [sourceFilter, setSourceFilter] = useState("all");
+  const [filterState, setFilterState] = useState<FilterState>(NO_FILTERS);
   const [isImportOpen, setIsImportOpen] = useState(false);
 
   // ── Bulk selection ──
@@ -239,13 +271,36 @@ export default function LeadsClient({
     else if (confirming === "delete") handleBulkDelete();
   }
 
-  function buildFilters(stage: string, source: string): LeadFilters {
+  function buildFilters(state: FilterState): LeadFilters {
     const filters: LeadFilters = {};
-    if (stage !== "all") filters.stage_id = stage;
-    if (source !== "all") filters.source = source;
+    if (state.stage !== "all") filters.stage_id = state.stage;
+    if (state.source !== "all") filters.source = state.source;
+    if (state.project !== "all") filters.project_id = state.project;
+    if (state.status !== "all") filters.status = state.status;
+    const range = state.date === "custom" ? { from: state.from, to: state.to } : presetRange(state.date);
+    if (range.from) filters.date_from = range.from;
+    if (range.to) filters.date_to = range.to;
     if (search.trim()) filters.search = search.trim();
     return filters;
   }
+
+  /** Change one or more filters and reload from page 1. */
+  function changeFilters(patch: Partial<FilterState>) {
+    const next = { ...filterState, ...patch };
+    setFilterState(next);
+    // Picking "Custom range" waits for a date before it changes the rows.
+    if (patch.date === "custom" && !next.from && !next.to) return;
+    loadLeads(buildFilters(next), 1);
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setFilterState(NO_FILTERS);
+    loadLeads({}, 1);
+  }
+
+  const filtersActive =
+    JSON.stringify(filterState) !== JSON.stringify(NO_FILTERS) || Object.keys(appliedFilters).length > 0;
 
   function loadLeads(filters: LeadFilters, nextPage: number) {
     startTransition(async () => {
@@ -265,24 +320,8 @@ export default function LeadsClient({
     });
   }
 
-  function applyFilters() {
-    loadLeads(buildFilters(stageFilter, sourceFilter), 1);
-  }
-
-  function handleStageChange(v: string | null) {
-    const val = v ?? "all";
-    setStageFilter(val);
-    loadLeads(buildFilters(val, sourceFilter), 1);
-  }
-
-  function handleSourceChange(v: string | null) {
-    const val = v ?? "all";
-    setSourceFilter(val);
-    loadLeads(buildFilters(stageFilter, val), 1);
-  }
-
   function handleSearchKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter") applyFilters();
+    if (e.key === "Enter") loadLeads(buildFilters(filterState), 1);
   }
 
   async function handleAssign(leadId: string, agentId: string) {
@@ -428,12 +467,94 @@ export default function LeadsClient({
           />
         </div>
 
-        <Select value={stageFilter} onValueChange={handleStageChange}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="All Stages" />
+        <Select
+          items={{ all: "All projects", [NO_PROJECT]: "No project", ...Object.fromEntries(projects.map((p) => [p.id, p.name])) }}
+          value={filterState.project}
+          onValueChange={(v) => changeFilters({ project: v ?? "all" })}
+        >
+          <SelectTrigger className="w-[180px]" aria-label="Filter by project">
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Stages</SelectItem>
+            <SelectItem value="all">All projects</SelectItem>
+            {projects.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+            <SelectItem value={NO_PROJECT}>No project</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select
+          items={{ all: "Any status", [NO_STATUS]: "No status yet", ...Object.fromEntries(leadStatuses.map((s) => [s.name, s.name])) }}
+          value={filterState.status}
+          onValueChange={(v) => changeFilters({ status: v ?? "all" })}
+        >
+          <SelectTrigger className="w-[170px]" aria-label="Filter by latest status">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Any status</SelectItem>
+            {leadStatuses.map((s) => (
+              <SelectItem key={s.name} value={s.name}>
+                {s.name}
+              </SelectItem>
+            ))}
+            <SelectItem value={NO_STATUS}>No status yet</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select
+          items={DATE_PRESETS}
+          value={filterState.date}
+          onValueChange={(v) => changeFilters({ date: (v ?? "any") as DatePreset })}
+        >
+          <SelectTrigger className="w-[150px]" aria-label="Filter by date added">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(DATE_PRESETS) as DatePreset[]).map((k) => (
+              <SelectItem key={k} value={k}>
+                {DATE_PRESETS[k]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {filterState.date === "custom" && (
+          <div className="flex items-center gap-2">
+            <Input
+              type="date"
+              aria-label="From date"
+              className="w-[150px]"
+              value={filterState.from}
+              max={filterState.to || istToday()}
+              onChange={(e) => changeFilters({ from: e.target.value })}
+            />
+            <span className="text-sm text-muted-foreground">to</span>
+            <Input
+              type="date"
+              aria-label="To date"
+              className="w-[150px]"
+              value={filterState.to}
+              min={filterState.from || undefined}
+              max={istToday()}
+              onChange={(e) => changeFilters({ to: e.target.value })}
+            />
+          </div>
+        )}
+
+        <Select
+          items={{ all: "All stages", ...Object.fromEntries(initialStages.map((s) => [s.id, s.name])) }}
+          value={filterState.stage}
+          onValueChange={(v) => changeFilters({ stage: v ?? "all" })}
+        >
+          <SelectTrigger className="w-[160px]" aria-label="Filter by stage">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All stages</SelectItem>
             {initialStages.map((s) => (
               <SelectItem key={s.id} value={s.id}>
                 <span className="flex items-center gap-2">
@@ -448,12 +569,16 @@ export default function LeadsClient({
           </SelectContent>
         </Select>
 
-        <Select value={sourceFilter} onValueChange={handleSourceChange}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="All Sources" />
+        <Select
+          items={{ all: "All sources", ...Object.fromEntries(SOURCES.map((s) => [s, s.replace(/_/g, " ")])) }}
+          value={filterState.source}
+          onValueChange={(v) => changeFilters({ source: v ?? "all" })}
+        >
+          <SelectTrigger className="w-[160px]" aria-label="Filter by source">
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Sources</SelectItem>
+            <SelectItem value="all">All sources</SelectItem>
             {SOURCES.map((s) => (
               <SelectItem key={s} value={s}>
                 {s.replace(/_/g, " ")}
@@ -461,6 +586,13 @@ export default function LeadsClient({
             ))}
           </SelectContent>
         </Select>
+
+        {filtersActive && (
+          <Button variant="ghost" size="sm" onClick={clearFilters} disabled={isPending}>
+            <X className="mr-1 h-4 w-4" />
+            Clear filters
+          </Button>
+        )}
 
         <span className="text-sm text-muted-foreground">
           {isPending ? "Loading..." : `${total} leads`}
@@ -614,20 +746,20 @@ export default function LeadsClient({
                     )}
                   </TableCell>
                   <TableCell>
-                    {lead.pipeline_stages ? (
-                      <Badge
-                        variant="outline"
-                        className="text-xs"
-                        style={{
-                          borderColor: lead.pipeline_stages.color,
-                          color: lead.pipeline_stages.color,
-                        }}
-                      >
-                        {lead.pipeline_stages.name}
-                      </Badge>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">—</span>
-                    )}
+                    <StagePicker
+                      leadId={lead.id}
+                      leadName={lead.name}
+                      stageId={lead.stage_id}
+                      stages={initialStages}
+                      disabled={isReadOnly}
+                      onChanged={(s) =>
+                        setLeads((prev) =>
+                          prev.map((l) =>
+                            l.id === lead.id ? { ...l, stage_id: s.id, pipeline_stages: { ...(l.pipeline_stages || {}), ...s } } : l
+                          )
+                        )
+                      }
+                    />
                   </TableCell>
                   <TableCell className="hidden xl:table-cell">
                     <StatusCell
