@@ -254,7 +254,8 @@ export async function getTeamReport(days: number = 30): Promise<TeamReport> {
         agents: mine,
         daily: { [profile.id]: report.daily[profile.id] || [] },
         statuses: { [profile.id]: report.statuses[profile.id] || [] },
-        recent: { [profile.id]: report.recent[profile.id] || [] },
+        history: { [profile.id]: report.history[profile.id] || [] },
+        historyTotal: report.historyTotal[profile.id] ? { [profile.id]: report.historyTotal[profile.id] } : {},
         assigned: { [profile.id]: report.assigned[profile.id] || [] },
         assignedTotal: report.assignedTotal[profile.id] ? { [profile.id]: report.assignedTotal[profile.id] } : {},
       };

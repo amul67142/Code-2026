@@ -4,9 +4,9 @@ import { BASIC_PRICING, TRIAL_DAYS } from "@/lib/billing/plans";
 
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.biglead.site").replace(/\/$/, "");
 
-const TITLE = "BigLead CRM — Real Estate CRM with WhatsApp Built In";
+const TITLE = "BigLead CRM — Real Estate CRM & Sales CRM for Leads from Every Platform";
 const DESCRIPTION =
-  "Real estate CRM for builders and channel partners. Leads from Facebook & Instagram ads, Google, 99acres and your website land in one place, get assigned instantly and get a WhatsApp reply from your own number in seconds.";
+  "Real estate CRM for builders, channel partners and brokers. Capture leads from Facebook, Instagram, Google, property portals, your website and any tool, assign them instantly and track every salesperson's follow-ups.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -14,12 +14,13 @@ export const metadata: Metadata = {
   keywords: [
     "real estate CRM",
     "real estate CRM India",
-    "WhatsApp CRM",
+    "sales CRM",
     "CRM for builders",
     "CRM for channel partners",
-    "Facebook lead ads CRM",
-    "99acres leads CRM",
+    "CRM for real estate brokers",
     "lead management software",
+    "Facebook lead ads CRM",
+    "WhatsApp follow-up automation",
   ],
   alternates: { canonical: "/" },
   openGraph: {
@@ -59,8 +60,11 @@ const jsonLd = {
         url: `${SITE}/signup`,
       },
       featureList: [
+        "Leads from every platform in one pipeline",
         "Native Facebook and Instagram Lead Ads capture",
-        "Leads from Google Ads, 99acres, website forms and webhooks",
+        "Leads from Google Ads, property portals, website forms, Zapier, Pabbly and webhooks",
+        "Follow-up statuses you can rename, and pipeline stages that move with them",
+        "Daily report per salesperson: assigned, first contacts, follow-ups, response time",
         "Instant auto-assignment to agents",
         "WhatsApp welcome message from your own number",
         "Two-way WhatsApp Live Chat inbox",

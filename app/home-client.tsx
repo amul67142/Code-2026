@@ -227,8 +227,8 @@ export default function HomePage() {
                 "text-center text-3xl sm:text-5xl md:text-7xl font-bold tracking-tight leading-tight mb-4 sm:mb-6 transition-colors duration-300",
                 isDark ? "text-white" : "text-gray-900"
               )}>
-                Turn Prospects into{" "}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-gray-700 via-gray-500 to-gray-900 dark:from-gray-300 dark:via-zinc-100 dark:to-white">Profits</span>.
+                The Real Estate CRM that turns prospects into{" "}
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-gray-700 via-gray-500 to-gray-900 dark:from-gray-300 dark:via-zinc-100 dark:to-white">profits</span>.
               </h1>
             </Reveal>
             <Reveal delay={120}>
@@ -236,7 +236,7 @@ export default function HomePage() {
                 "text-center text-sm sm:text-lg md:text-xl max-w-2xl mx-auto mb-8 sm:mb-10 px-2 transition-colors duration-300",
                 isDark ? "text-gray-400" : "text-gray-500"
               )}>
-                The intelligent CRM built for modern sales teams. Capture, route, and close leads faster with one unified pipeline.
+                Leads from Facebook, Instagram, Google, property portals, your website and any tool land in one pipeline, reach the right salesperson in seconds, and every follow-up is tracked.
               </p>
             </Reveal>
             <Reveal delay={240}>
@@ -808,7 +808,7 @@ export default function HomePage() {
         isDark ? "bg-black border-gray-900" : "bg-white border-gray-200"
       )}>
         <div className="container mx-auto px-4 max-w-6xl">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-8 mb-12">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-8 mb-12">
             <div className="col-span-2">
               <div className="relative w-32 h-12 mb-4">
                 <img 
@@ -823,7 +823,7 @@ export default function HomePage() {
                 />
               </div>
               <p className={cn("text-sm max-w-xs leading-relaxed transition-colors", isDark ? "text-gray-400" : "text-gray-500")}>
-                The modern CRM for teams who value speed, simplicity, and measurable results.
+                The real estate CRM for builders, channel partners and brokers. Leads from every platform, in one place.
               </p>
             </div>
             {[
@@ -834,6 +834,15 @@ export default function HomePage() {
                   { name: "Integrations", href: "/integrations" },
                   { name: "Changelog", href: "/changelog" }
                 ] 
+              },
+              {
+                title: "Solutions",
+                links: [
+                  { name: "Real estate CRM", href: "/real-estate-crm" },
+                  { name: "Sales CRM", href: "/sales-crm" },
+                  { name: "Lead management", href: "/lead-management" },
+                  { name: "WhatsApp follow-ups", href: "/whatsapp-automation" },
+                ],
               },
               {
                 title: "Resources",

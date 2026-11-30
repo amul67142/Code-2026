@@ -80,7 +80,12 @@ check("Asha status breakdown", r.statuses.a1, [
   { status: "Site Visit Scheduled", count: 1 },
   { status: "No status yet", count: 1 },
 ]);
-check("recent actions newest first", r.recent.a1.map((x) => x.text), ["Status 2: Site Visit Scheduled", "Status 1: Contacted"]);
+check("history newest first, with kinds", r.history.a1.map((x) => [x.kind, x.text]), [
+  ["followup", "Status 2: Site Visit Scheduled"],
+  ["first", "Status 1: Contacted"],
+]);
+check("Bilal history: stage move, status, call", r.history.b2.map((x) => x.kind), ["stage", "first", "call"]);
+check("an admin with only a plain note stays out", r.history.ad, undefined);
 
 // ── Assigned leads list ──
 check("Asha list: newest first", r.assigned.a1.map((x) => x.leadId), ["L2", "L1"]);

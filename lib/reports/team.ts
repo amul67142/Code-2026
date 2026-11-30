@@ -102,13 +102,19 @@ export interface StatusCount {
   count: number;
 }
 
-export interface RecentAction {
+/** What an action was, for the history filter. */
+export type ActionKind = "first" | "followup" | "call" | "task" | "stage" | "note";
+
+export interface HistoryAction {
   at: string;
-  type: string;
+  kind: ActionKind;
   leadId: string;
   leadName: string | null;
   text: string;
 }
+
+/** Most actions kept per person, newest first. */
+export const HISTORY_MAX = 3000;
 
 /** One lead given to a salesperson, and what happened to it. */
 export interface AssignedLead {
@@ -135,7 +141,10 @@ export interface TeamReport {
   agents: AgentRow[];
   daily: Record<string, DayRow[]>;
   statuses: Record<string, StatusCount[]>;
-  recent: Record<string, RecentAction[]>;
+  /** Everything each person did in the period, newest first. */
+  history: Record<string, HistoryAction[]>;
+  /** People whose history was cut at HISTORY_MAX: their full count. */
+  historyTotal: Record<string, number>;
   /** Leads assigned in the period, per person, newest first. */
   assigned: Record<string, AssignedLead[]>;
   /** People whose list was cut at ASSIGNED_LIST_MAX: their full count. */
@@ -222,7 +231,7 @@ export function buildTeamReport(input: {
   const daily = new Map<string, Map<string, DayRow>>();
   const worked = new Map<string, Map<string, Set<string>>>(); // user -> day -> leads
   const workedAll = new Map<string, Set<string>>();
-  const recent = new Map<string, RecentAction[]>();
+  const history = new Map<string, HistoryAction[]>();
 
   const row = (id: string): AgentRow => {
     let r = rows.get(id);
@@ -271,10 +280,10 @@ export function buildTeamReport(input: {
     if (!all) workedAll.set(userId, (all = new Set()));
     all.add(leadId);
   };
-  const pushRecent = (userId: string, a: ReportActivity, text: string) => {
-    let list = recent.get(userId);
-    if (!list) recent.set(userId, (list = []));
-    list.push({ at: a.created_at, type: a.type, leadId: a.lead_id, leadName: a.lead_name ?? leadById.get(a.lead_id)?.name ?? null, text });
+  const pushHistory = (userId: string, a: ReportActivity, kind: ActionKind, text: string) => {
+    let list = history.get(userId);
+    if (!list) history.set(userId, (list = []));
+    list.push({ at: a.created_at, kind, leadId: a.lead_id, leadName: a.lead_name ?? leadById.get(a.lead_id)?.name ?? null, text });
   };
 
   // Agents and team leads always get a row, even on a quiet day.
@@ -313,12 +322,17 @@ export function buildTeamReport(input: {
     const day = istDay(a.created_at);
     if (a.type === "NOTE") {
       const slots = statusSlotsSet(a.description);
-      if (!slots.length) continue;
+      if (!slots.length) {
+        // A plain note: part of their history, not a status update.
+        if (a.description && !a.description.startsWith("Updated status")) pushHistory(a.user_id, a, "note", a.description);
+        continue;
+      }
       const r = row(a.user_id);
       const d = dayRow(a.user_id, day);
       r.statusUpdates++;
       d.statusUpdates++;
-      if (contacted.has(a.lead_id)) {
+      const isFollowUp = contacted.has(a.lead_id);
+      if (isFollowUp) {
         r.followUps++;
         d.followUps++;
       } else {
@@ -329,22 +343,22 @@ export function buildTeamReport(input: {
       markWorked(a.user_id, day, a.lead_id);
       const key = `${a.lead_id}|${a.user_id}`;
       if (!firstUpdate.has(key) || a.created_at < firstUpdate.get(key)!) firstUpdate.set(key, a.created_at);
-      pushRecent(a.user_id, a, (a.description || "").replace(/^Updated status — /, ""));
+      pushHistory(a.user_id, a, isFollowUp ? "followup" : "first", (a.description || "").replace(/^Updated status — /, ""));
     } else if (a.type === "CALL") {
       row(a.user_id).calls++;
       dayRow(a.user_id, day).calls++;
       markWorked(a.user_id, day, a.lead_id);
-      pushRecent(a.user_id, a, a.description || "Call logged");
+      pushHistory(a.user_id, a, "call", a.description || "Call logged");
     } else if (a.type === "TASK_COMPLETED") {
       row(a.user_id).tasksDone++;
       dayRow(a.user_id, day).tasksDone++;
       markWorked(a.user_id, day, a.lead_id);
-      pushRecent(a.user_id, a, a.description || "Task completed");
+      pushHistory(a.user_id, a, "task", a.description || "Task completed");
     } else if (a.type === "STAGE_CHANGE") {
       row(a.user_id).stageMoves++;
       dayRow(a.user_id, day).stageMoves++;
       markWorked(a.user_id, day, a.lead_id);
-      pushRecent(a.user_id, a, a.description || "Stage changed");
+      pushHistory(a.user_id, a, "stage", a.description || "Stage changed");
     }
   }
   for (const [userId, byDay] of worked) {
@@ -397,7 +411,8 @@ export function buildTeamReport(input: {
 
   const dailyOut: Record<string, DayRow[]> = {};
   const statusesOut: Record<string, StatusCount[]> = {};
-  const recentOut: Record<string, RecentAction[]> = {};
+  const historyOut: Record<string, HistoryAction[]> = {};
+  const historyTotal: Record<string, number> = {};
   const assignedOut: Record<string, AssignedLead[]> = {};
   const assignedTotal: Record<string, number> = {};
   const userName = new Map(users.map((u) => [u.id, u.name || "Unnamed"]));
@@ -434,7 +449,9 @@ export function buildTeamReport(input: {
     statusesOut[a.id] = [...(statusCounts.get(a.id) || new Map()).entries()]
       .map(([status, count]) => ({ status, count }))
       .sort((x, y) => y.count - x.count);
-    recentOut[a.id] = (recent.get(a.id) || []).sort((x, y) => (x.at < y.at ? 1 : -1)).slice(0, 25);
+    const did = (history.get(a.id) || []).sort((x, y) => (x.at < y.at ? 1 : -1));
+    if (did.length > HISTORY_MAX) historyTotal[a.id] = did.length;
+    historyOut[a.id] = did.slice(0, HISTORY_MAX);
     const mine = (byUser.get(a.id) || []).sort((x, y) => (x.assignedAt < y.assignedAt ? 1 : -1));
     if (mine.length > ASSIGNED_LIST_MAX) assignedTotal[a.id] = mine.length;
     assignedOut[a.id] = mine.slice(0, ASSIGNED_LIST_MAX);
@@ -446,7 +463,8 @@ export function buildTeamReport(input: {
     agents,
     daily: dailyOut,
     statuses: statusesOut,
-    recent: recentOut,
+    history: historyOut,
+    historyTotal,
     assigned: assignedOut,
     assignedTotal,
   };

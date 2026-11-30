@@ -19,7 +19,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { cn } from "@/lib/utils";
 import { useLeadStatuses } from "@/lib/user-context";
 import { statusBadgeClass } from "@/lib/leads/status-config";
-import { istDay, type AgentRow, type AssignedLead, type TeamReport as TeamReportData } from "@/lib/reports/team";
+import {
+  istDay,
+  type ActionKind,
+  type AgentRow,
+  type AssignedLead,
+  type HistoryAction,
+  type TeamReport as TeamReportData,
+} from "@/lib/reports/team";
 
 type SortKey = keyof Pick<
   AgentRow,
@@ -88,6 +95,17 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
   // The assigned-leads list: one day (clicked in the day table) or every day.
   const [assignedDay, setAssignedDay] = useState<string | null>(null);
   const [onlyWaiting, setOnlyWaiting] = useState(false);
+  // The activity history: which kind of action, and one day or every day.
+  const [histKind, setHistKind] = useState<HistoryFilter>("all");
+  const [histDay, setHistDay] = useState<string | null>(null);
+
+  /** Show one person's history of one kind (optionally one day) and jump to it. */
+  function openHistory(agentId: string, kind: HistoryFilter, day: string | null = null) {
+    setSelected(agentId);
+    setHistKind(kind);
+    setHistDay(day);
+    requestAnimationFrame(() => document.getElementById("activity-history")?.scrollIntoView({ behavior: "smooth" }));
+  }
 
   const agents = data.agents;
   const current = agents.find((a) => a.id === selected) || agents[0] || null;
@@ -151,7 +169,7 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
   const days = current ? data.daily[current.id] || [] : [];
   const chartDays = [...days].reverse().map((d) => ({ ...d, label: fmtDay(d.day) }));
   const statusRows = current ? data.statuses[current.id] || [] : [];
-  const recent = current ? data.recent[current.id] || [] : [];
+  const history = current ? data.history?.[current.id] || [] : [];
   const conversion =
     current && current.assigned > 0 ? Math.round((current.contactedOfAssigned / current.assigned) * 100) : null;
 
@@ -240,7 +258,23 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
                           c.key === "overdueTasks" && (v as number) > 0 && !isBest && "text-red-600"
                         )}
                       >
-                        {c.key === "medianFirstResponseMins" ? formatMins(v as number | null) : (v as number)}
+                        {HISTORY_COLUMN[c.key] && (v as number) > 0 ? (
+                          <button
+                            type="button"
+                            className="tabular-nums underline-offset-2 hover:underline"
+                            title="See each one"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openHistory(a.id, HISTORY_COLUMN[c.key]!);
+                            }}
+                          >
+                            {v as number}
+                          </button>
+                        ) : c.key === "medianFirstResponseMins" ? (
+                          formatMins(v as number | null)
+                        ) : (
+                          (v as number)
+                        )}
                       </td>
                     );
                   })}
@@ -285,7 +319,7 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
           <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle>{current.name}: day by day</CardTitle>
-              <CardDescription>Newest day first. Days follow India time.</CardDescription>
+              <CardDescription>Newest day first, India time. Click any number to see exactly what was done.</CardDescription>
             </div>
             {agents.length > 1 && (
               <select
@@ -294,6 +328,7 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
                 onChange={(e) => {
                   setSelected(e.target.value);
                   setAssignedDay(null);
+                  setHistDay(null);
                 }}
                 aria-label="Salesperson"
               >
@@ -369,13 +404,27 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
                             d.assigned
                           )}
                         </td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.leadsWorked}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.statusUpdates}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.firstContacts}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.followUps}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.calls}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.tasksDone}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{d.stageMoves}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <DayLink n={d.leadsWorked} onClick={() => openHistory(current.id, "all", d.day)} />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <DayLink n={d.statusUpdates} onClick={() => openHistory(current.id, "updates", d.day)} />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <DayLink n={d.firstContacts} onClick={() => openHistory(current.id, "first", d.day)} />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <DayLink n={d.followUps} onClick={() => openHistory(current.id, "followup", d.day)} />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <DayLink n={d.calls} onClick={() => openHistory(current.id, "call", d.day)} />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <DayLink n={d.tasksDone} onClick={() => openHistory(current.id, "task", d.day)} />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <DayLink n={d.stageMoves} onClick={() => openHistory(current.id, "stage", d.day)} />
+                        </td>
                       </tr>
                     );
                   })}
@@ -394,7 +443,7 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
               onOnlyWaiting={setOnlyWaiting}
             />
 
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="max-w-2xl">
               <div>
                 <h3 className="mb-2 text-sm font-medium">Their leads by latest status</h3>
                 {statusRows.length === 0 ? (
@@ -421,31 +470,175 @@ export function TeamReport({ data, periodLabel }: { data: TeamReportData; period
                 )}
               </div>
 
-              <div>
-                <h3 className="mb-2 text-sm font-medium">Recent actions</h3>
-                {recent.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Nothing recorded in this period.</p>
-                ) : (
-                  <ul className="max-h-[320px] space-y-2 overflow-y-auto pr-1">
-                    {recent.map((r, i) => (
-                      <li key={`${r.at}-${i}`} className="text-sm">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <Link href={`/leads/${r.leadId}`} prefetch={false} className="truncate font-medium text-primary hover:underline">
-                            {r.leadName || "Lead"}
-                          </Link>
-                          <span className="shrink-0 text-[11px] text-muted-foreground">{fmtWhen(r.at)}</span>
-                        </div>
-                        <p className="truncate text-xs text-muted-foreground" title={r.text}>
-                          {r.text}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
             </div>
+
+            <ActivityHistory
+              name={current.name}
+              actions={history}
+              total={data.historyTotal?.[current.id]}
+              periodLabel={periodLabel}
+              kind={histKind}
+              onKind={setHistKind}
+              day={histDay}
+              onClearDay={() => setHistDay(null)}
+            />
           </CardContent>
         </Card>
+      )}
+    </div>
+  );
+}
+
+type HistoryFilter = "all" | "updates" | ActionKind;
+
+const HISTORY_FILTERS: { key: HistoryFilter; label: string }[] = [
+  { key: "all", label: "Everything" },
+  { key: "updates", label: "Status updates" },
+  { key: "first", label: "1st contacts" },
+  { key: "followup", label: "Follow-ups" },
+  { key: "call", label: "Calls" },
+  { key: "task", label: "Tasks done" },
+  { key: "stage", label: "Stage moves" },
+  { key: "note", label: "Notes" },
+];
+
+const KIND_BADGE: Record<ActionKind, { label: string; className: string }> = {
+  first: { label: "1st contact", className: "bg-blue-50 text-blue-700 border-blue-200" },
+  followup: { label: "Follow-up", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  call: { label: "Call", className: "bg-violet-50 text-violet-700 border-violet-200" },
+  task: { label: "Task done", className: "bg-amber-50 text-amber-800 border-amber-200" },
+  stage: { label: "Stage move", className: "bg-slate-50 text-slate-700 border-slate-200" },
+  note: { label: "Note", className: "bg-zinc-50 text-zinc-600 border-zinc-200" },
+};
+
+/** Leaderboard columns whose number opens that person's history. */
+const HISTORY_COLUMN: Partial<Record<SortKey, HistoryFilter>> = {
+  leadsWorked: "all",
+  statusUpdates: "updates",
+  firstContacts: "first",
+  followUps: "followup",
+  calls: "call",
+  tasksDone: "task",
+};
+
+const matchesKind = (a: HistoryAction, k: HistoryFilter) =>
+  k === "all" || (k === "updates" ? a.kind === "first" || a.kind === "followup" : a.kind === k);
+
+function DayLink({ n, onClick }: { n: number; onClick: () => void }) {
+  if (!n) return <>{n}</>;
+  return (
+    <button type="button" onClick={onClick} className="font-medium text-primary hover:underline" title="See each one">
+      {n}
+    </button>
+  );
+}
+
+/** Everything one salesperson did in the period, grouped by day. */
+function ActivityHistory({
+  name,
+  actions,
+  total,
+  periodLabel,
+  kind,
+  onKind,
+  day,
+  onClearDay,
+}: {
+  name: string;
+  actions: HistoryAction[];
+  total?: number;
+  periodLabel: string;
+  kind: HistoryFilter;
+  onKind: (k: HistoryFilter) => void;
+  day: string | null;
+  onClearDay: () => void;
+}) {
+  const inDay = day ? actions.filter((a) => istDay(a.at) === day) : actions;
+  const shown = inDay.filter((a) => matchesKind(a, kind));
+  const groups: { day: string; actions: HistoryAction[] }[] = [];
+  for (const a of shown) {
+    const d = istDay(a.at);
+    if (groups[groups.length - 1]?.day !== d) groups.push({ day: d, actions: [] });
+    groups[groups.length - 1].actions.push(a);
+  }
+
+  return (
+    <div id="activity-history" className="scroll-mt-20">
+      <div className="mb-2">
+        <h3 className="text-sm font-medium">Everything {name} did</h3>
+        <p className="text-xs text-muted-foreground">
+          {day ? `On ${fmtDay(day)}` : periodLabel} · {shown.length} action{shown.length === 1 ? "" : "s"}
+          {total ? ` (latest ${actions.length} of ${total})` : ""}. Each status update shows exactly what they saved,
+          remarks included. Pick “All time” at the top for their full history.
+        </p>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs">
+        {day && (
+          <button type="button" onClick={onClearDay} className="rounded-full border border-primary px-2.5 py-1 text-primary hover:bg-muted">
+            {fmtDay(day)} ✕
+          </button>
+        )}
+        {HISTORY_FILTERS.map((f) => {
+          const n = inDay.filter((a) => matchesKind(a, f.key)).length;
+          if (!n && f.key !== "all" && f.key !== kind) return null;
+          return (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => onKind(f.key)}
+              className={cn(
+                "rounded-full border px-2.5 py-1",
+                kind === f.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
+              )}
+            >
+              {f.label} ({n})
+            </button>
+          );
+        })}
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nothing recorded{day ? " that day" : " in this period"}.</p>
+      ) : (
+        <div className="max-h-[560px] overflow-auto rounded-lg border">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead className="sticky top-0 bg-background">
+              <tr className="border-b text-xs text-muted-foreground">
+                <th className="px-3 py-2 text-left font-medium">Time</th>
+                <th className="px-3 py-2 text-left font-medium">Lead</th>
+                <th className="px-3 py-2 text-left font-medium">Type</th>
+                <th className="px-3 py-2 text-left font-medium">What they did</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <Fragment key={g.day}>
+                  <tr className="border-b bg-muted/40">
+                    <td colSpan={4} className="px-3 py-1.5 text-xs font-medium">
+                      {fmtDay(g.day)} · {g.actions.length} action{g.actions.length === 1 ? "" : "s"}
+                    </td>
+                  </tr>
+                  {g.actions.map((a, i) => (
+                    <tr key={`${a.at}-${a.leadId}-${i}`} className="border-b align-top last:border-0">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground">{fmtTime(a.at)}</td>
+                      <td className="px-3 py-1.5">
+                        <Link href={`/leads/${a.leadId}`} prefetch={false} className="font-medium text-primary hover:underline">
+                          {a.leadName || "Lead"}
+                        </Link>
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <span className={cn("whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px]", KIND_BADGE[a.kind].className)}>
+                          {KIND_BADGE[a.kind].label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-1.5 text-xs">{a.text}</td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

@@ -22,6 +22,14 @@ const nextConfig: NextConfig = {
     ];
   },
 
+  /** llms.txt is the usual name AI crawlers ask for; the files live as llm*.txt. */
+  async rewrites() {
+    return [
+      { source: "/llms.txt", destination: "/llm.txt" },
+      { source: "/llms-full.txt", destination: "/llm-full.txt" },
+    ];
+  },
+
   /** Security headers applied to all routes */
   async headers() {
     return [

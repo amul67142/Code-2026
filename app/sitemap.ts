@@ -1,8 +1,11 @@
 import { MetadataRoute } from "next";
+import { SOLUTIONS } from "@/lib/marketing/solutions";
 
 /** Public pages, most important first. */
 const PAGES: { path: string; priority: number; changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"] }[] = [
   { path: "", priority: 1.0, changeFrequency: "weekly" },
+  // What people search for: real estate CRM, sales CRM, lead management, WhatsApp follow-ups.
+  ...SOLUTIONS.map((s) => ({ path: `/${s.slug}`, priority: 0.9, changeFrequency: "monthly" as const })),
   { path: "/signup", priority: 0.8, changeFrequency: "monthly" },
   { path: "/guides", priority: 0.8, changeFrequency: "weekly" },
   { path: "/guides/facebook-lead-ads", priority: 0.7, changeFrequency: "monthly" },
