@@ -15,11 +15,11 @@ const inter = Inter({
 export const metadata: Metadata = {
   // Page titles already carry the brand ("Billing | Big Lead CRM", "… — BigLead").
   title: {
-    default: "BigLead CRM — Real Estate CRM with WhatsApp Built In",
+    default: "BigLead CRM — Real Estate CRM & Sales CRM for Leads from Every Platform",
     template: "%s",
   },
   description:
-    "Real estate CRM for builders and channel partners: every lead from ads and portals in one place, assigned instantly, answered on WhatsApp in seconds.",
+    "Real estate CRM for builders, channel partners and brokers: leads from every platform in one place, assigned instantly, every follow-up tracked.",
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   applicationName: "BigLead CRM",
   openGraph: {

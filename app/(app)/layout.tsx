@@ -92,7 +92,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {/* Main content area */}
         <div className="flex flex-1 flex-col min-w-0">
           <Header />
-          {notice && <BillingNotice kind={notice.kind} endsAt={notice.endsAt} soon={notice.soon} />}
+          {/* Paying is the Super Admin's job; the team doesn't see plan prompts. */}
+          {notice && userProfile?.role === "SUPER_ADMIN" && (
+            <BillingNotice kind={notice.kind} endsAt={notice.endsAt} soon={notice.soon} />
+          )}
           <main className="flex-1 overflow-y-auto p-4 lg:p-6">{children}</main>
         </div>
       </div>

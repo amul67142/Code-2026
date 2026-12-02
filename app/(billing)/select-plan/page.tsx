@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SelectPlanClient } from "./select-plan-client";
+import { MemberLocked } from "./member-locked";
 import { getBillingState } from "@/lib/billing/state";
 import { reconcilePendingOrders } from "@/lib/billing/fulfil";
 import { getFirstMonthOffer } from "@/lib/billing/promo";
@@ -25,7 +26,7 @@ export default async function SelectPlanPage() {
   const admin = createAdminClient();
   const { data: profile } = await admin
     .from("users")
-    .select("id, company_id, phone, companies(name)")
+    .select("id, company_id, role, phone, companies(name)")
     .eq("auth_user_id", user.id)
     .maybeSingle();
 
@@ -50,6 +51,24 @@ export default async function SelectPlanPage() {
     const companyName = (profile.companies as any)?.name;
     const onboarded = !!companyName && companyName !== "Pending Onboarding";
     if (state.access) redirect(onboarded ? "/dashboard" : "/onboarding");
+
+    // Only the Super Admin pays. Everyone else is told to ask them, with no
+    // plans or prices on screen (the payment API refuses them anyway).
+    if (profile.role !== "SUPER_ADMIN") {
+      const { data: owner } = await admin
+        .from("users")
+        .select("name")
+        .eq("company_id", profile.company_id)
+        .eq("role", "SUPER_ADMIN")
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      return (
+        <div className="min-h-screen bg-[#fafafa] py-12 px-4 sm:px-6 lg:px-8">
+          <MemberLocked userEmail={user.email || ""} phase={state.phase} ownerName={owner?.name || null} />
+        </div>
+      );
+    }
 
     phase = state.phase;
     seatsUsed = Math.max(1, state.seatsUsed);
