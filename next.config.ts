@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
       // The blog only had placeholder posts; the guides are the real articles.
       { source: "/blog", destination: "/guides", permanent: false },
       { source: "/favicon.ico", destination: "/icon.png", permanent: true },
+      // Email template previews moved to the owner portal; clients never see them.
+      { source: "/settings/emails", destination: "/settings", permanent: false },
     ];
   },
 

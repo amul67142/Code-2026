@@ -11,7 +11,8 @@ import {
   LifeBuoy,
   LogOut,
   ShieldAlert,
-  Ticket
+  Ticket,
+  Mail
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +24,7 @@ const navigation = [
   { name: "Promos", href: "/owner-admin/promos", icon: Ticket },
   { name: "Payments", href: "/owner-admin/payments", icon: CreditCard },
   { name: "Tickets", href: "/owner-admin/tickets", icon: LifeBuoy, locked: false },
+  { name: "Emails", href: "/owner-admin/emails", icon: Mail },
 ];
 
 export default function OwnerAdminLayout({
