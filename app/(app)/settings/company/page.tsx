@@ -1,4 +1,5 @@
 import { CompanyClient } from "./company-client";
+import { NotificationsCard } from "./notifications-card";
 
 export const metadata = {
   title: "Company Settings | Big Lead CRM",
@@ -14,6 +15,7 @@ export default function CompanySettingsPage() {
         </p>
       </div>
       <CompanyClient />
+      <NotificationsCard />
     </div>
   );
 }

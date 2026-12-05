@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendNewLeadEmail } from "@/lib/email";
 import { getURL } from "@/lib/utils";
 import { sendAgentLeadAlert } from "@/lib/automation/agent-lead-alert";
+import { agentEmailsAllowed } from "@/lib/automation/agent-email-settings";
 
 interface AgentLeadInput {
   companyId: string;
@@ -17,6 +18,9 @@ interface AgentLeadInput {
 }
 
 export async function sendAgentLeadEmail(input: AgentLeadInput) {
+  // Off on the free trial, and when the company turned agent emails off.
+  if (!(await agentEmailsAllowed(input.companyId)).allowed) return;
+
   const admin = createAdminClient();
   const [{ data: agent }, { data: lead }] = await Promise.all([
     admin
